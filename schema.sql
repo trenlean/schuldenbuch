@@ -17,6 +17,7 @@ create table if not exists public.debts(
   paid_on date,
   claimed_paid_on date,
   disputed boolean not null default false,
+  debtor_phone text check (debtor_phone is null or debtor_phone ~ '^[0-9]{6,15}$'),
   created_at timestamptz not null default now());
 
 create index if not exists debts_creditor on public.debts(creditor_id);
@@ -47,10 +48,10 @@ begin
   if old.creditor_id = auth.uid() then
     return new;
   end if;
-  if (new.creditor_name, new.debtor_email, new.debtor_name, new.title, new.amount_cents, new.category,
+  if (new.creditor_name, new.debtor_email, new.debtor_name, new.debtor_phone, new.title, new.amount_cents, new.category,
       new.lent_on, new.due, new.paid_on, new.created_at)
      is distinct from
-     (old.creditor_name, old.debtor_email, old.debtor_name, old.title, old.amount_cents, old.category,
+     (old.creditor_name, old.debtor_email, old.debtor_name, old.debtor_phone, old.title, old.amount_cents, old.category,
       old.lent_on, old.due, old.paid_on, old.created_at) then
     raise exception 'Nur der Gläubiger kann diesen Posten ändern';
   end if;

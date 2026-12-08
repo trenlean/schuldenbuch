@@ -121,8 +121,8 @@ function loginView(msg){
   <p class="sub" style="margin-top:12px">Geld verleihen, Rückzahlungen abhaken, aufschieben. Beide Seiten sehen denselben Stand.</p></div>
   <div class="grow"></div>
   ${msg?`<div class="note" style="margin-bottom:16px">${IC.warn(22)}<p style="margin:0">${esc(msg)}</p></div>`:''}
-  <div class="btns">${PROV.includes('google')?'<button class="sec c" data-p="google">Weiter mit Google</button>':''}${PROV.includes('apple')?'<button class="sec c" data-p="apple">Weiter mit Apple</button>':''}
-  <form id="login" class="f"><label>E-Mail<input type="email" name="email" required autocomplete="email" placeholder="du@beispiel.de"></label><button class="pri" type="submit">Anmelde-Link schicken</button></form></div>`);
+  <div class="btns">${PROV.includes('google')?'<button class="pri" data-p="google" style="gap:10px"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6C12.3 13.4 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.4 5.7c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.4 28.8c-.5-1.5-.8-3.1-.8-4.8s.3-3.3.8-4.8l-7.8-6C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.7-4.2-13.6-9.9l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg>Weiter mit Google</button><p class="sm" style="margin:4px 0;text-align:center">oder per E-Mail-Link</p>':''}${PROV.includes('apple')?'<button class="sec c" data-p="apple">Weiter mit Apple</button>':''}
+  <form id="login" class="f"><label>E-Mail<input type="email" name="email" required autocomplete="email" placeholder="du@beispiel.de"></label><button class="${PROV.includes('google')?'sec c':'pri'}" type="submit">Anmelde-Link schicken</button></form></div>`);
   app.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{const {error}=await sb.auth.signInWithOAuth({provider:b.dataset.p,options:{redirectTo:APPURL}});if(error)toast(error.message)});
   $('#login').onsubmit=async e=>{e.preventDefault();const email=e.target.email.value.trim();
     const {error}=await sb.auth.signInWithOtp({email,options:{emailRedirectTo:APPURL}});
@@ -145,6 +145,12 @@ async function startApp(session){
   const fmtIban=v=>v.replace(/(.{4})/g,'$1 ').trim(), maskIban=v=>v.slice(0,4)+' •••• •••• '+v.slice(-4);
   const epc=(p,amount,ref)=>['BCD','002','1','SCT','',(p.holder||'').slice(0,70),p.iban,'EUR'+(amount/100).toFixed(2),'','',ref.slice(0,140)].join('\n');
   const go=h=>{location.hash=h};
+  const normPhone=v=>{let x=String(v||'').replace(/[^0-9+]/g,'');if(!x)return null;if(x.startsWith('+'))x=x.slice(1);else if(x.startsWith('00'))x=x.slice(2);else if(x.startsWith('0'))x='49'+x.slice(1);return /^[0-9]{6,15}$/.test(x)?x:undefined};
+  const inviter=supabase.createClient(CFG.url,CFG.anonKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'sb-invite',flowType:'implicit'}});
+  const sendMail=async d=>{const {error}=await inviter.auth.signInWithOtp({email:d.debtor_email,options:{emailRedirectTo:APPURL,shouldCreateUser:true}});
+    if(error){toast(/rate|seconds|limit/i.test(error.message)?'E-Mail gerade nicht möglich, bitte später nochmal versuchen':'E-Mail nicht verschickt: '+error.message);return false}return true};
+  const newText=d=>{const c=calc(d);return `Hallo ${d.debtor_name}, ich habe im Schuldenbuch „${d.title}“ über ${money(c.total)} eingetragen, fällig am ${dlong(c.eff)}.\n\nDu kannst es hier ansehen, aufschieben oder direkt bezahlen: ${APPURL}\nMelde dich mit ${d.debtor_email} an.`};
+  const waLink=(d,t)=>`https://wa.me/${d.debtor_phone}?text=${encodeURIComponent(t)}`;
   const remind=d=>{const c=calc(d);return `Hallo ${d.debtor_name}, kurze Erinnerung: „${d.title}“ über ${money(c.total)}${c.late?' ist seit '+c.late+' Tagen fällig':', fällig am '+dlong(c.eff)}.\n\nDu kannst es hier ansehen, aufschieben oder bezahlen: ${APPURL}\nMelde dich mit ${d.debtor_email} an.`};
 
   function listView(){
@@ -175,7 +181,7 @@ async function startApp(session){
       <div><dt>Kategorie</dt><dd>${d.category==='ff'?'Freunde & Familie, zinsfrei':'Ohne Kategorie, '+RATE+' %/Monat nach Fälligkeit'}</dd></div>
       ${c.interest?`<div><dt style="display:flex;align-items:center;gap:8px">${IC.warn(18)}Zinsen (${c.late} Tage)</dt><dd style="color:var(--yel)">+${money(c.interest)}</dd></div>`:''}
       ${d.defer_days?`<div><dt>Aufschub</dt><dd>+${d.defer_days} Tage</dd></div>`:''}
-      ${mine?`<div><dt>E-Mail</dt><dd style="font-weight:500">${esc(d.debtor_email)}</dd></div>`:''}
+      ${mine?`<div><dt>E-Mail</dt><dd style="font-weight:500">${esc(d.debtor_email)}</dd></div>`:''}${mine&&d.debtor_phone?`<div><dt>WhatsApp</dt><dd style="font-weight:500">+${esc(d.debtor_phone)}</dd></div>`:''}
       ${d.claimed_paid_on&&!d.paid_on?`<div><dt>Zahlung gemeldet</dt><dd style="color:var(--yel)">${dlong(d.claimed_paid_on)}</dd></div>`:''}
       ${d.disputed&&!d.paid_on?`<div><dt>Status</dt><dd style="color:var(--red)">Widersprochen</dd></div>`:''}
     </dl>
@@ -186,7 +192,8 @@ async function startApp(session){
     <div class="grow"></div>
     <div class="btns">${mine?(c.status==='paid'?`<button class="sec c" data-act="unpaid">Wieder als offen markieren</button>`:
       `${left>0?`<a class="sec" href="#a-${esc(d.id)}">${IC.warn(22)}<span style="flex:1">Aufschieben</span><span class="sm">noch ${left} Tage möglich</span></a>`:''}
-      <button class="sec c" data-act="remind">Erinnerung senden</button>
+      ${d.debtor_phone?`<a class="sec c" href="${esc(waLink(d,remind(d)))}" target="_blank" rel="noopener">Per WhatsApp erinnern</a>`:''}
+      <button class="sec c" data-act="mailremind">Per E-Mail erinnern</button>
       <button class="sec c red" data-act="del">Löschen</button>
       <button class="pri" data-act="paid">${d.claimed_paid_on?'Zahlung bestätigen':'Als bezahlt abhaken'}</button>`)
      :(c.status==='paid'?'':`${left>0?`<a class="sec" href="#a-${esc(d.id)}">${IC.warn(22)}<span style="flex:1">Aufschub</span><span class="sm" style="color:var(--yel)">noch ${left} Tage</span></a>`:''}
@@ -223,6 +230,15 @@ async function startApp(session){
     <p class="sub" style="margin:0;max-width:280px;font-size:15px;line-height:22px">${mine?`„${esc(d.title)}“ steht jetzt auf Bezahlt.`:`${esc(d.creditor_name)} sieht deine Meldung und bestätigt den Eingang. Danach steht „${esc(d.title)}“ auf Bezahlt.`}</p></div>
     <a class="pri" href="#">Zur Übersicht</a>`);
   }
+  function okView(d){
+    view(`<div class="grow" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center">
+    <span aria-hidden="true" style="width:88px;height:88px;border-radius:999px;background:#1c1c1c;display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <h1 class="disp" style="margin:12px 0 0;font-size:36px;line-height:40px">Eingetragen</h1>
+    <p style="margin:0;font-size:17px;font-weight:600">${money(d.amount_cents)} von ${esc(d.debtor_name)}</p>
+    <p class="sub" style="margin:0;max-width:300px;font-size:15px;line-height:22px">${ui.mailed?`${esc(d.debtor_name)} bekommt eine E-Mail an ${esc(d.debtor_email)} und sieht den Posten nach dem Anmelden.`:`${esc(d.debtor_name)} sieht den Posten nach der Anmeldung mit ${esc(d.debtor_email)}.`}</p></div>
+    <div class="btns">${d.debtor_phone?`<a class="pri" href="${esc(waLink(d,newText(d)))}" target="_blank" rel="noopener">Per WhatsApp Bescheid geben</a>`:''}
+    <a class="${d.debtor_phone?'sec c':'pri'}" href="#d-${esc(d.id)}">Fertig</a></div>`);
+  }
   function deferView(d){
     const c=calc(d),left=MAXDEF-(d.defer_days||0),mine=mineOf(d);
     const opts=[[7,'1 Woche'],[14,'2 Wochen'],[28,'4 Wochen']];
@@ -249,12 +265,14 @@ async function startApp(session){
       ${myName?'':'<label>Dein Name (sieht die andere Person)<input name="myname" required maxlength="80"></label>'}
       ${names.length?`<label>Schnell wählen<select id="pick"><option value="">Neue Person …</option>${names.map(([e,n])=>`<option value="${esc(e)}">${esc(n)}</option>`).join('')}</select></label>`:''}
       <div class="two"><label>Wer<input name="who" required maxlength="80" placeholder="Name"></label><label>E-Mail<input name="email" type="email" required placeholder="name@mail.de"></label></div>
+      <label>Handynummer für WhatsApp (optional)<input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="0176 1234567"></label>
       <label>Wofür<input name="title" required maxlength="120" placeholder="z. B. Konzertticket"></label>
       <div class="two"><label>Betrag in €<input name="amount" inputmode="decimal" required placeholder="0,00"></label><label>Kategorie<select name="category"><option value="none">Ohne Kategorie</option><option value="ff">Freunde & Familie</option></select></label></div>
       <div class="two"><label>Geliehen am<input type="date" name="date" value="${t}" required></label><label>Fällig am<input type="date" name="due" value="${addDays(t,30)}" required></label></div>
       <p class="sm" style="margin:0">„Ohne Kategorie“: ${RATE} % Zinsen pro Monat ab Fälligkeit. „Freunde & Familie“ bleibt zinsfrei. Zinsen zwischen Privatleuten gelten nur, wenn ihr sie vorher vereinbart habt.</p>
+      <label style="flex-direction:row;align-items:center;gap:10px;color:#fff;font-size:15px;font-weight:500"><input type="checkbox" name="mail" checked style="width:22px;height:22px;flex:none">Person per E-Mail benachrichtigen</label>
       <button class="pri" type="submit">Eintragen</button></form>`);
-    const pk=$('#pick');if(pk)pk.onchange=()=>{const f=$('#add');const n=names.find(x=>x[0]===pk.value);f.who.value=n?n[1]:'';f.email.value=n?n[0]:''};
+    const pk=$('#pick');if(pk)pk.onchange=()=>{const f=$('#add');const n=names.find(x=>x[0]===pk.value);f.who.value=n?n[1]:'';f.email.value=n?n[0]:'';const ph=debts.find(d=>mineOf(d)&&d.debtor_email===pk.value&&d.debtor_phone);f.phone.value=ph?'+'+ph.debtor_phone:''};
   }
   function accountView(){
     const p=pay[me.id]||{};
@@ -270,9 +288,9 @@ async function startApp(session){
     <div class="grow"></div><button class="sec c" data-act="logout" style="margin-top:24px">Abmelden</button>`);
   }
   function route(){
-    const h=location.hash.slice(1),m=h.match(/^([dpaf])-(.+)$/);
+    const h=location.hash.slice(1),m=h.match(/^([dpaf]|ok)-(.+)$/);
     if(m){const d=debts.find(x=>x.id===m[2]);if(!d)return listView();
-      if(m[1]==='d')return detailView(d);if(m[1]==='a')return deferView(d);if(m[1]==='f')return doneView(d);
+      if(m[1]==='d')return detailView(d);if(m[1]==='ok')return okView(d);if(m[1]==='a')return deferView(d);if(m[1]==='f')return doneView(d);
       if(m[1]==='p'&&!mineOf(d))return payView(d);return detailView(d)}
     if(h==='neu')return addView();if(h==='konto')return accountView();
     return listView();
@@ -290,9 +308,10 @@ async function startApp(session){
     if(!myName){const n=String(F.get('myname')||'').trim();if(!n)return;const r=await sb.auth.updateUser({data:{display_name:n}});if(r.error)return toast(r.error.message);myName=n}
     const amount=Math.round(parseFloat(String(F.get('amount')).replace(/\./g,'').replace(',','.'))*100),email=String(F.get('email')).trim().toLowerCase();
     if(!(amount>0))return toast('Bitte einen gültigen Betrag angeben');if(email===myEmail)return toast('Du kannst dir nicht selbst etwas schulden');
+    const phone=normPhone(F.get('phone'));if(phone===undefined)return toast('Die Handynummer sieht nicht richtig aus');
     const date=String(F.get('date')),due0=String(F.get('due'));
-    const r=dbErr(await sb.from('debts').insert({creditor_name:myName,debtor_email:email,debtor_name:String(F.get('who')).trim(),title:String(F.get('title')).trim(),amount_cents:amount,category:F.get('category')==='ff'?'ff':'none',lent_on:date,due:due0<date?date:due0}).select().single());
-    if(r.error)return;debts.push(r.data);setSide('get');toast('Eingetragen: '+r.data.title+' für '+r.data.debtor_name);go('d-'+r.data.id)};
+    const r=dbErr(await sb.from('debts').insert({debtor_phone:phone,creditor_name:myName,debtor_email:email,debtor_name:String(F.get('who')).trim(),title:String(F.get('title')).trim(),amount_cents:amount,category:F.get('category')==='ff'?'ff':'none',lent_on:date,due:due0<date?date:due0}).select().single());
+    if(r.error)return;debts.push(r.data);setSide('get');ui.mailed=F.get('mail')?await sendMail(r.data):null;go('ok-'+r.data.id)};
   app.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,d=ui.d&&debts.find(x=>x.id===ui.d.id);
     if(a==='side'){e.preventDefault();setSide(b.dataset.s);listView()}
     else if(a==='filter'){filter=b.dataset.k&&filter!==b.dataset.k?b.dataset.k:null;listView()}
@@ -305,6 +324,7 @@ async function startApp(session){
     else if(a==='dodefer'){const n=Math.min(MAXDEF,(d.defer_days||0)+ui.w);ui.w=null;set(d,{defer_days:n},'Aufgeschoben bis '+dlong(addDays(d.due,n)),mineOf(d),'d-'+d.id)}
     else if(a==='method'){ui.m=b.dataset.k;payView(d)}
     else if(a==='copyiban'){try{await navigator.clipboard.writeText(pay[d.creditor_id].iban);toast('IBAN kopiert')}catch(err){toast('Bitte die IBAN abschreiben')}}
+    else if(a==='mailremind'){b.disabled=true;if(await sendMail(d))toast('E-Mail an '+d.debtor_email+' verschickt');b.disabled=false}
     else if(a==='remind'){const t=remind(d);try{if(navigator.share){await navigator.share({text:t});return}}catch(err){return}try{await navigator.clipboard.writeText(t);toast('Erinnerung kopiert, jetzt z. B. per WhatsApp schicken')}catch(err){toast('Teilen nicht möglich')}}
     else if(a==='del'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Wirklich löschen?';return}
       if(dbErr(await sb.from('debts').delete().eq('id',d.id)).error)return;debts=debts.filter(x=>x.id!==d.id);toast('Gelöscht: '+d.title);go('')}
