@@ -31,6 +31,13 @@ Deno.serve(async (req) => {
     const { data: d, error } = await sb.from("debts").select("*").eq("id", id).single();
     if (error || !d || d.creditor_id !== u.user.id) return json({ error: "Eintrag nicht gefunden" }, 404);
     if (d.paid_on) return json({ error: "Schon bezahlt" }, 400);
+    let to: string | null = d.debtor_email;
+    if (!to && d.debtor_id) {
+      const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: du } = await admin.auth.admin.getUserById(d.debtor_id);
+      to = du?.user?.email ?? null;
+    }
+    if (!to) return json({ error: "Keine E-Mail-Adresse bekannt" }, 400);
 
     const { data: p } = await sb.from("payment_info").select("*").eq("user_id", u.user.id).maybeSingle();
     const ibanFmt = (v: string) => v.replace(/(.{4})/g, "$1 ").trim();
@@ -70,7 +77,7 @@ ${p.paypal ? row("PayPal", `<a href="https://paypal.me/${encodeURIComponent(p.pa
 ${p.iban ? row("Empfänger", esc(p.holder || d.creditor_name)) + row("IBAN", esc(ibanFmt(p.iban))) + row("Verwendungszweck", esc("Schuldenbuch: " + d.title)) + row("Betrag", eur(total)) : ""}
 </table></td></tr></table>` : ""}
 <a href="${app}" style="display:block;margin-top:24px;background:#fff;color:#000;text-decoration:none;text-align:center;font-weight:700;font-size:17px;padding:16px;border-radius:16px">Im Schuldenbuch ansehen und bezahlen</a>
-<p style="margin:20px 0 0;color:#8f8f8f;font-size:13px;line-height:18px">Melde dich dort mit ${esc(d.debtor_email)} an. In der App kannst du bezahlen, bis zu einen Monat aufschieben oder widersprechen. Antworten auf diese E-Mail gehen an ${esc(d.creditor_name)}.</p>
+<p style="margin:20px 0 0;color:#8f8f8f;font-size:13px;line-height:18px">Melde dich dort mit ${esc(to)} an. In der App kannst du bezahlen, bis zu einen Monat aufschieben oder widersprechen. Antworten auf diese E-Mail gehen an ${esc(d.creditor_name)}.</p>
 </div></div>`;
     const text = `Hallo ${d.debtor_name}, ${isNew ? d.creditor_name + " hat einen Eintrag für dich angelegt" : d.creditor_name + " erinnert dich"}: ${d.title}, ${eur(total)}, fällig am ${de(eff)}.${p?.iban ? ` Überweisung an ${p.holder || d.creditor_name}, IBAN ${ibanFmt(p.iban)}, Zweck: Schuldenbuch: ${d.title}.` : ""}${p?.paypal ? ` PayPal: https://paypal.me/${p.paypal}/${(total / 100).toFixed(2)}EUR` : ""} Ansehen und bezahlen: ${app}`;
 
@@ -80,10 +87,10 @@ ${p.iban ? row("Empfänger", esc(p.holder || d.creditor_name)) + row("IBAN", esc
       auth: { user: Deno.env.get("SMTP_USER"), pass: Deno.env.get("SMTP_PASS") },
     });
     const info = await t.sendMail({
-      from: `"Schuldenbuch" <${Deno.env.get("SMTP_USER")}>`, to: d.debtor_email,
+      from: `"Schuldenbuch" <${Deno.env.get("SMTP_USER")}>`, to,
       replyTo: u.user.email ?? undefined, subject, html, text,
     });
-    console.log("smtp", JSON.stringify({ to: d.debtor_email, accepted: info.accepted, rejected: info.rejected, response: info.response }));
+    console.log("smtp", JSON.stringify({ to, accepted: info.accepted, rejected: info.rejected, response: info.response }));
     if (!info.accepted?.length) return json({ error: "Vom Mailserver abgelehnt: " + info.response }, 502);
     return json({ ok: true, response: info.response, accepted: info.accepted });
   } catch (e) {
