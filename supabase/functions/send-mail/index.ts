@@ -32,6 +32,8 @@ Deno.serve(async (req) => {
     if (error || !d || d.creditor_id !== u.user.id) return json({ error: "Eintrag nicht gefunden" }, 404);
     if (d.paid_on) return json({ error: "Schon bezahlt" }, 400);
 
+    const { data: p } = await sb.from("payment_info").select("*").eq("user_id", u.user.id).maybeSingle();
+    const ibanFmt = (v: string) => v.replace(/(.{4})/g, "$1 ").trim();
     const today = iso(Math.floor(Date.now() / 864e5));
     const eff = iso(day(d.due) + (d.defer_days || 0));
     const late = Math.max(0, day(today) - day(eff));
@@ -62,10 +64,15 @@ ${row("Betrag", eur(d.amount_cents))}
 ${interest ? row(`Zinsen (${late} Tage)`, "+" + eur(interest), "#ffd23f") : ""}
 ${row("Kategorie", d.category === "ff" ? "Freunde &amp; Familie, zinsfrei" : `${RATE} % pro Monat nach Fälligkeit`)}
 </table></td></tr></table>
+${p && (p.iban || p.paypal) ? `<h2 style="margin:24px 0 8px;font-size:16px">So kannst du bezahlen</h2>
+<table style="width:100%;border-collapse:collapse;background:#141414;border-radius:16px" cellpadding="0" cellspacing="0"><tr><td style="padding:0 16px"><table style="width:100%;border-collapse:collapse">
+${p.iban ? row("Empfänger", esc(p.holder || d.creditor_name)) + row("IBAN", esc(ibanFmt(p.iban))) + row("Verwendungszweck", esc("Schuldenbuch: " + d.title)) + row("Betrag", eur(total)) : ""}
+${p.paypal ? row("PayPal", `<a href="https://paypal.me/${encodeURIComponent(p.paypal)}/${(total / 100).toFixed(2)}EUR" style="color:#5aa2ff">paypal.me/${esc(p.paypal)}</a>`) : ""}
+</table></td></tr></table>` : ""}
 <a href="${app}" style="display:block;margin-top:24px;background:#fff;color:#000;text-decoration:none;text-align:center;font-weight:700;font-size:17px;padding:16px;border-radius:16px">Im Schuldenbuch ansehen und bezahlen</a>
 <p style="margin:20px 0 0;color:#8f8f8f;font-size:13px;line-height:18px">Melde dich dort mit ${esc(d.debtor_email)} an. In der App kannst du bezahlen, bis zu einen Monat aufschieben oder widersprechen. Antworten auf diese E-Mail gehen an ${esc(d.creditor_name)}.</p>
 </div></div>`;
-    const text = `Hallo ${d.debtor_name}, ${isNew ? d.creditor_name + " hat einen Eintrag für dich angelegt" : d.creditor_name + " erinnert dich"}: ${d.title}, ${eur(total)}, fällig am ${de(eff)}. Ansehen und bezahlen: ${app}`;
+    const text = `Hallo ${d.debtor_name}, ${isNew ? d.creditor_name + " hat einen Eintrag für dich angelegt" : d.creditor_name + " erinnert dich"}: ${d.title}, ${eur(total)}, fällig am ${de(eff)}.${p?.iban ? ` Überweisung an ${p.holder || d.creditor_name}, IBAN ${ibanFmt(p.iban)}, Zweck: Schuldenbuch: ${d.title}.` : ""}${p?.paypal ? ` PayPal: https://paypal.me/${p.paypal}/${(total / 100).toFixed(2)}EUR` : ""} Ansehen und bezahlen: ${app}`;
 
     const port = Number(Deno.env.get("SMTP_PORT") ?? 465);
     const t = nodemailer.createTransport({
