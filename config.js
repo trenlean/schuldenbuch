@@ -2,6 +2,6 @@
 // Der "anon public" Schlüssel ist öffentlich gedacht; die Daten schützen die Regeln in schema.sql.
 window.SB_CONFIG = {
   url: "",              // z. B. https://abcdefgh.supabase.co
-  anonKey: "",          // der lange "anon public" Schlüssel
-  providers: []         // freigeschaltete Anmeldungen, z. B. ["google", "apple"]
+  anonKey: "sb_publishable_BtJWWYyWVOsswrgyqX0J0w_pj771FJy",
+  providers: []         // nach Einrichtung von Google: ["google"]
 };
