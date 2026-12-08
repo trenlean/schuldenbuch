@@ -159,7 +159,20 @@ async function startApp(session){
   const sendMail=async(d,kind)=>{try{const {data,error}=await sb.functions.invoke('send-mail',{body:{id:d.id,kind}});
     if(!error&&data?.ok)console.log('mail',data.response);
     if(error||data?.error){let m=data?.error||'';try{m=m||(await error.context.json()).error}catch(e){}toast('E-Mail nicht verschickt'+(m?': '+m:'. Ist die E-Mail-Funktion eingerichtet?'));return false}return true}catch(e){toast('E-Mail nicht verschickt');return false}};
-  const newText=d=>{const c=calc(d);return `Hallo ${d.debtor_name}, ich habe im Schuldenbuch „${d.title}“ über ${money(c.total)} eingetragen, fällig am ${dlong(c.eff)}.\n\nDu kannst es hier ansehen, aufschieben oder direkt bezahlen: ${APPURL}\nMelde dich mit ${d.debtor_email} an.`};
+  const waMsg=(d,kind)=>{const c=calc(d),p=pay[me.id]||{},L=[];
+    L.push('*Schuldenbuch* 📒','',`Hallo ${d.debtor_name},`,'');
+    if(kind==='new')L.push('ich habe einen neuen Eintrag für dich angelegt:');
+    else L.push(c.late?'kleine Erinnerung, dieser Betrag ist noch offen:':'kleine Erinnerung an diesen offenen Betrag:');
+    L.push('',`*${d.title}*`,`💶 Betrag: *${money(c.total)}*`);
+    if(c.interest)L.push(`   davon ${money(c.interest)} Zinsen`);
+    L.push(`📅 Fällig: *${dlong(c.eff)}*`);
+    if(c.late)L.push(`⚠️ Seit ${c.late} Tagen überfällig`);
+    L.push(d.category==='ff'?'🤝 Freunde & Familie, zinsfrei':`ℹ️ Nach Fälligkeit ${RATE} % Zinsen pro Monat`);
+    if(p.iban||p.paypal){L.push('','*So kannst du zahlen*');
+      if(p.iban)L.push(`🏦 Überweisung an ${p.holder||myName}`,`IBAN: ${fmtIban(p.iban)}`,`Zweck: Schuldenbuch: ${d.title}`);
+      if(p.paypal)L.push(`💳 PayPal: https://paypal.me/${p.paypal}/${(c.total/100).toFixed(2)}EUR`)}
+    L.push('','👉 Ansehen, aufschieben oder bezahlen:',APPURL,`_Anmelden mit ${d.debtor_email}_`,'',`Danke! ${myName||''}`.trim());
+    return L.join('\n')};
   const waLink=(d,t)=>`https://wa.me/${d.debtor_phone}?text=${encodeURIComponent(t)}`;
   const remind=d=>{const c=calc(d);return `Hallo ${d.debtor_name}, kurze Erinnerung: „${d.title}“ über ${money(c.total)}${c.late?' ist seit '+c.late+' Tagen fällig':', fällig am '+dlong(c.eff)}.\n\nDu kannst es hier ansehen, aufschieben oder bezahlen: ${APPURL}\nMelde dich mit ${d.debtor_email} an.`};
 
@@ -202,7 +215,7 @@ async function startApp(session){
     <div class="grow"></div>
     <div class="btns">${mine?(c.status==='paid'?`<button class="sec c" data-act="unpaid">Wieder als offen markieren</button>`:
       `${left>0?`<a class="sec" href="#a-${esc(d.id)}">${IC.warn(22)}<span style="flex:1">Aufschieben</span><span class="sm">noch ${left} Tage möglich</span></a>`:''}
-      ${d.debtor_phone?`<a class="sec c" href="${esc(waLink(d,remind(d)))}" target="_blank" rel="noopener">Per WhatsApp erinnern</a>`:''}
+      ${d.debtor_phone?`<a class="sec c" href="${esc(waLink(d,waMsg(d,'remind')))}" target="_blank" rel="noopener">Per WhatsApp erinnern</a>`:''}
       <button class="sec c" data-act="mailremind">Per E-Mail erinnern</button>
       <button class="sec c red" data-act="del">Löschen</button>
       <button class="pri" data-act="paid">${d.claimed_paid_on?'Zahlung bestätigen':'Als bezahlt abhaken'}</button>`)
@@ -246,7 +259,7 @@ async function startApp(session){
     <h1 class="disp" style="margin:12px 0 0;font-size:36px;line-height:40px">Eingetragen</h1>
     <p style="margin:0;font-size:17px;font-weight:600">${money(d.amount_cents)} von ${esc(d.debtor_name)}</p>
     <p class="sub" style="margin:0;max-width:300px;font-size:15px;line-height:22px">${ui.mailed?`${esc(d.debtor_name)} hat eine E-Mail an ${esc(d.debtor_email)} bekommen und sieht den Posten nach der Anmeldung.`:`${esc(d.debtor_name)} sieht den Posten nach der Anmeldung mit ${esc(d.debtor_email)}.`}</p></div>
-    <div class="btns">${d.debtor_phone?`<a class="pri" href="${esc(waLink(d,newText(d)))}" target="_blank" rel="noopener">Per WhatsApp Bescheid geben</a>`:''}
+    <div class="btns">${d.debtor_phone?`<a class="pri" href="${esc(waLink(d,waMsg(d,'new')))}" target="_blank" rel="noopener">Per WhatsApp Bescheid geben</a>`:''}
     <a class="${d.debtor_phone?'sec c':'pri'}" href="#d-${esc(d.id)}">Fertig</a></div>`);
   }
   function deferView(d){
@@ -335,7 +348,7 @@ async function startApp(session){
     else if(a==='method'){ui.m=b.dataset.k;payView(d)}
     else if(a==='copyiban'){try{await navigator.clipboard.writeText(pay[d.creditor_id].iban);toast('IBAN kopiert')}catch(err){toast('Bitte die IBAN abschreiben')}}
     else if(a==='mailremind'){b.disabled=true;if(await sendMail(d,'remind'))toast('E-Mail an '+d.debtor_email+' verschickt');b.disabled=false}
-    else if(a==='remind'){const t=remind(d);try{if(navigator.share){await navigator.share({text:t});return}}catch(err){return}try{await navigator.clipboard.writeText(t);toast('Erinnerung kopiert, jetzt z. B. per WhatsApp schicken')}catch(err){toast('Teilen nicht möglich')}}
+    else if(a==='remind'){const t=waMsg(d,'remind');try{if(navigator.share){await navigator.share({text:t});return}}catch(err){return}try{await navigator.clipboard.writeText(t);toast('Erinnerung kopiert, jetzt z. B. per WhatsApp schicken')}catch(err){toast('Teilen nicht möglich')}}
     else if(a==='del'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Wirklich löschen?';return}
       if(dbErr(await sb.from('debts').delete().eq('id',d.id)).error)return;debts=debts.filter(x=>x.id!==d.id);toast('Gelöscht: '+d.title);go('')}
     else if(a==='logout'){await sb.auth.signOut();location.hash='';loginView()}};
