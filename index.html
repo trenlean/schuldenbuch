@@ -351,7 +351,7 @@ async function startApp(session){
     else if(a==='remind'){const t=waMsg(d,'remind');try{if(navigator.share){await navigator.share({text:t});return}}catch(err){return}try{await navigator.clipboard.writeText(t);toast('Erinnerung kopiert, jetzt z. B. per WhatsApp schicken')}catch(err){toast('Teilen nicht möglich')}}
     else if(a==='del'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Wirklich löschen?';return}
       if(dbErr(await sb.from('debts').delete().eq('id',d.id)).error)return;debts=debts.filter(x=>x.id!==d.id);toast('Gelöscht: '+d.title);go('')}
-    else if(a==='logout'){await sb.auth.signOut();location.hash='';loginView()}};
+    else if(a==='logout'){b.disabled=true;try{await sb.auth.signOut({scope:'local'})}catch(err){}try{for(const k of Object.keys(localStorage))if(k.startsWith('sb-'))localStorage.removeItem(k)}catch(err){}location.replace(APPURL)}};
   window.addEventListener('hashchange',()=>{if(!/^#[pa]-/.test(location.hash)){ui.m=null;ui.w=null}route()});
   const refresh=async()=>{const h=location.hash;if(busy||/^#(neu|konto|a-|p-)/.test(h)||document.activeElement?.matches?.('input,select'))return;busy=true;if(await load())route();busy=false};
   if(await load())route();
