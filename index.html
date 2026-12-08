@@ -304,11 +304,13 @@ async function startApp(session){
     <form id="acc" class="f"><label>Dein Name<input name="name" maxlength="80" required value="${esc(myName)}"></label>
       <h2 style="margin-top:10px;font-size:16px">So bekommst du dein Geld</h2>
       <label>PayPal.me-Name<input name="paypal" maxlength="40" placeholder="z. B. maxmuster" value="${esc(p.paypal||'')}"></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="sec c" style="flex:1 1 150px;min-height:44px;font-size:14px" href="https://www.paypal.com/paypalme/my/landing" target="_blank" rel="noopener">PayPal.me-Namen holen</a><a class="sec c" id="pptest" style="flex:1 1 150px;min-height:44px;font-size:14px" href="#" target="_blank" rel="noopener">Link testen</a></div>
       <label>IBAN<input name="iban" maxlength="42" placeholder="DE.." value="${esc(fmtIban(p.iban||''))}"></label>
       <label>Kontoinhaber<input name="holder" maxlength="70" value="${esc(p.holder||myName)}"></label>
       <p class="sm" style="margin:0">Nur Leute, die dir laut einem offenen Posten etwas schulden, sehen diese Angaben. Sie zahlen direkt an dich, die App bekommt kein Geld.</p>
       <button class="pri" type="submit">Speichern</button></form>
     <div class="grow"></div><button class="sec c" data-act="logout" style="margin-top:24px">Abmelden</button>`);
+    const pi=$('#acc').paypal,pt=$('#pptest');const upd=()=>{const v=pi.value.trim().replace(/^.*paypal\.me\//i,'').replace(/\/.*$/,'');pt.href=v?'https://paypal.me/'+encodeURIComponent(v):'https://paypal.me';pt.style.opacity=v?1:.4};pi.addEventListener('input',upd);upd();
   }
   function route(){
     const h=location.hash.slice(1),m=h.match(/^([dpaf]|ok)-(.+)$/);
