@@ -3,5 +3,5 @@
 window.SB_CONFIG = {
   url: "https://klexxrnvaglqywzblyna.supabase.co",
   anonKey: "sb_publishable_BtJWWYyWVOsswrgyqX0J0w_pj771FJy",
-  providers: []         // nach Einrichtung von Google: ["google"]
+  providers: ["google"]
 };
