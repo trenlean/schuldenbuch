@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schuldenbuch</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#ffd84a">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: nüchtern, freundlich-bestimmt, wie ein ordentlich geführtes Kassenbuch
+   IDEA: ein Schuldschein-Buch: jede Person eine Seite, jede Schuld eine Zeile
+   PICTURE: die offene Gesamtsumme groß auf gelbem Feld, darunter die Liste selbst
+   COLOUR and TYPE: Weiß, Tinte #101418, Gelb #ffd84a nur hinter der Summe, Schiefer; Manrope
+   LAYOUT: Summe zuerst, dann Eintragsformular, dann eine Seite pro Person */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mut:light-dark(#5b6573,#9aa4b2);--line:light-dark(#e3e6ea,#262c35);--card:light-dark(#f6f7f9,#171c23);--y:#ffd84a;--red:light-dark(#c2283f,#ff6b80);--ok:light-dark(#2f6f4f,#7fd1a6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0 0 6px;font-weight:800;text-wrap:balance}
+h2{font-size:22px;margin:0;line-height:1.2}
+.muted{color:var(--mut)}small,.sm{font-size:13px}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:stretch}
+.kf{background:var(--y);color:#101418;padding:clamp(20px,3vw,36px);border-radius:6px;display:flex;flex-direction:column;justify-content:space-between;gap:18px;min-height:240px}
+.kf .lbl{font-weight:700}.kf b{display:block;font-size:clamp(40px,7vw,76px);line-height:1;font-weight:800;white-space:nowrap;letter-spacing:-.02em}
+.kf .row{display:flex;flex-wrap:wrap;gap:6px 22px;font-weight:500}.kf .row span b{font-size:20px;display:inline}
+form.add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-content:start}
+form.add h2{grid-column:1/-1;margin-bottom:2px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;color:var(--mut)}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:6px;padding:9px 10px;min-height:44px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--y);outline-offset:1px}
+.full{grid-column:1/-1}
+button{font:inherit;font-weight:700;font-size:15px;min-height:44px;padding:8px 14px;border-radius:6px;border:1.5px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.g{background:transparent;color:var(--ink);border-color:var(--line)}button.g:hover{border-color:var(--ink)}
+button.s{min-height:36px;padding:4px 10px;font-size:14px}
+button:disabled{opacity:.4;cursor:not-allowed}
+.fr{border-top:2px solid var(--ink);padding:18px 0 26px}
+.fr>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:10px}
+.fr .tot{font-size:22px;font-weight:800;white-space:nowrap;margin-left:auto}
+.acts{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-size:13px;color:var(--mut);text-align:left;font-weight:700;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chip{font-size:13px;font-weight:700;white-space:nowrap}.chip.late{color:var(--red)}.chip.deferred{color:var(--mut)}.chip.paid{color:var(--ok)}
+tr.paid td:not(:last-child){color:var(--mut)}
+.rowacts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.pop a{color:var(--ink);font-weight:700;align-self:center}
+.pop{background:var(--card);padding:12px;border-radius:6px;margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hits{display:flex;flex-direction:column;gap:6px;width:100%}
+.note{font-size:13px;color:var(--mut);max-width:70ch;border-top:1px solid var(--line);padding-top:14px}
+.banner{background:var(--card);padding:12px 16px;border-radius:6px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:18px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:6px;display:none;gap:12px;align-items:center;z-index:9;max-width:92vw}
+#toast button{background:var(--y);color:#101418;border-color:var(--y);min-height:34px}
+textarea{width:100%;min-height:140px;font:inherit;font-size:14px;padding:10px;border-radius:6px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.empty{padding:30px 0;color:var(--mut)}
+@media(prefers-reduced-motion:no-preference){.kf b{transition:transform .3s}.kf b.bump{transform:scale(1.03)}}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-size:13px}.stack td:empty{display:none}.rowacts{justify-content:flex-start}form.add{grid-template-columns:minmax(0,1fr)}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head><body>
+<main id="app"><div class="band"><h1>Schuldenbuch</h1><p class="muted">Lade …</p></div></main>
+<div id="toast" role="status"><span id="tmsg"></span><button id="tundo" type="button">Rückgängig</button></div>
+<script>(()=>{
+const $=s=>document.querySelector(s), app=$('#app');
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}), money=c=>eur.format((c||0)/100);
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const dnum=s=>{const [y,m,d]=String(s).slice(0,10).split('-').map(Number);return Date.UTC(y,m-1,d)/864e5};
+const addDays=(s,n)=>{const t=new Date((dnum(s)+n)*864e5);return t.getUTCFullYear()+'-'+pad(t.getUTCMonth()+1)+'-'+pad(t.getUTCDate())};
+const fmtD=s=>{if(!s)return'';const [y,m,d]=String(s).slice(0,10).split('-');return d+'.'+m+'.'+y};
+const MAXDEF=30, RATE=2, CFG=window.SB_CONFIG||{}, OWNER=CFG.ownerName||'deinem Gläubiger';
+const STAT={open:'Offen',deferred:'Aufgeschoben',late:'Überfällig',paid:'Zurückgezahlt'};
+const CAT={ff:'Freunde & Familie',none:'Ohne Kategorie'};
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
+function calc(d){const eff=addDays(d.due,d.deferDays||0),end=d.paidAt||today();const late=Math.max(0,dnum(end)-dnum(eff));
+  const interest=d.category==='ff'?0:Math.round(d.amount*RATE/100*late/30);
+  return {eff,late,interest,total:d.amount+interest,status:d.paidAt?'paid':late>0?'late':(d.deferDays>0?'deferred':'open')}}
+function sums(list){let t=0,i=0,l=0;for(const d of list){if(d.paidAt)continue;const c=calc(d);t+=c.total;i+=c.interest;if(c.status==='late')l++}return {t,i,l}}
+let toastT,undoFn;
+function toast(msg,undo){$('#tmsg').textContent=msg;undoFn=undo;$('#tundo').style.display=undo?'':'none';$('#toast').style.display='flex';clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').style.display='none',6000)}
+$('#tundo').onclick=()=>{$('#toast').style.display='none';if(undoFn)undoFn()};
+const page=h=>{app.innerHTML='<div class="band">'+h+'</div>'};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(!CFG.url||!CFG.anonKey||!window.supabase){page('<h1>Schuldenbuch</h1><p>Die App ist noch nicht mit der Datenbank verbunden. Trag in <b>config.js</b> die Supabase-Adresse und den Schlüssel ein.</p>');return}
+const sb=supabase.createClient(CFG.url,CFG.anonKey);
+
+/* ---------- Ansicht für Freunde (nur eigene Posten) ---------- */
+function debtorHTML(body,preview){
+  const debts=Array.isArray(body.debts)?body.debts:[], s=sums(debts), open=debts.filter(d=>!d.paidAt), paid=debts.filter(d=>d.paidAt);
+  const next=open.map(d=>calc(d).eff).sort()[0];
+  const row=d=>{const c=calc(d);return `<tr class="${c.status}"><td>${esc(d.title)}<div class="sm muted">${esc(CAT[d.category]||'')}</div></td><td>${fmtD(c.eff)}${d.deferDays?`<div class="sm muted">+${esc(d.deferDays)} Tage Aufschub</div>`:''}</td><td><span class="chip ${c.status}">${STAT[c.status]}${c.status==='paid'?' am '+fmtD(d.paidAt):''}</span></td><td class="num">${money(d.amount)}</td><td class="num">${c.interest?money(c.interest):'–'}</td></tr>`};
+  const tbl=l=>`<table class="stack"><thead><tr><th>Wofür</th><th>Fällig</th><th>Status</th><th class="num">Betrag</th><th class="num">Zinsen</th></tr></thead><tbody>${l.map(row).join('')}</tbody></table>`;
+  return `<div class="band">${preview?`<div class="banner"><span><b>Vorschau:</b> So sieht ${esc(body.name)} die Seite.</span><button class="g s" data-act="endpreview">Zurück</button></div>`:''}
+  <div class="hero"><div class="kf"><span class="lbl">Hallo ${esc(body.name)}, du schuldest ${esc(OWNER)} noch</span><b>${money(s.t)}</b>
+  <div class="row"><span>davon Zinsen <b>${money(s.i)}</b></span><span>${open.length} offene Posten</span>${next?`<span>Nächste Fälligkeit ${fmtD(next)}</span>`:''}</div></div>
+  <div><h1>Deine Übersicht</h1><p class="muted">Hier siehst du nur deine eigenen Posten. Die Seite aktualisiert sich von selbst. Wenn du etwas zurückgezahlt hast, sag ${esc(OWNER)} Bescheid.</p>
+  <p class="sm muted">Posten „Ohne Kategorie“ kosten nach Ablauf der Frist (inklusive Aufschub) ${RATE} % pro Monat, tageweise berechnet. „Freunde & Familie“ ist zinsfrei.</p>
+  ${preview?'':'<p class="sm muted">Tipp: Über das Browser-Menü „Zum Startbildschirm hinzufügen“ hast du die Übersicht als App auf dem Handy.</p>'}</div></div></div>
+  <div class="band"><h2>Offen</h2>${open.length?tbl(open):'<p class="empty">Alles bezahlt. Danke!</p>'}
+  ${paid.length?`<h2 style="margin-top:28px">Schon zurückgezahlt</h2>${tbl(paid)}`:''}</div>`}
+async function startDebtor(token){
+  const load=async()=>{const {data,error}=await sb.rpc('debtor_view',{p_token:token});
+    if(error)return page('<h1>Schuldenbuch</h1><p>Die Daten kommen gerade nicht an. Versuch es gleich noch einmal.</p>');
+    if(!data){ls.set('sb-debtor',null);return page('<h1>Schuldenbuch</h1><p class="empty">Dieser Link ist nicht (mehr) gültig. Frag nach einem neuen.</p>')}
+    app.innerHTML=debtorHTML(data,false)};
+  await load();setInterval(load,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+}
+
+/* ---------- Anmeldung ---------- */
+function loginView(msg){
+  page(`<h1>Schuldenbuch</h1><p class="muted">Melde dich an, um deine Übersicht zu sehen.</p>${msg?`<p>${esc(msg)}</p>`:''}
+  <form id="login" class="add" style="max-width:520px"><label class="full">E-Mail<input type="email" name="email" required autocomplete="email"></label>
+  <label class="full">Passwort<input type="password" name="pw" required minlength="8" autocomplete="current-password"></label>
+  <button type="submit">Anmelden</button><button type="button" class="g" id="signup">Konto anlegen</button></form>`);
+  const f=$('#login'),cred=()=>({email:f.email.value.trim(),password:f.pw.value});
+  f.onsubmit=async e=>{e.preventDefault();const {error}=await sb.auth.signInWithPassword(cred());if(error)toast('Anmeldung fehlgeschlagen: '+error.message);else startOwner()};
+  $('#signup').onclick=async()=>{if(!f.reportValidity())return;const {data,error}=await sb.auth.signUp(cred());
+    if(error)toast(error.message);else if(data.session)startOwner();else loginView('Fast geschafft: Bestätige die E-Mail von Supabase, dann hier anmelden.')};
+}
+
+/* ---------- Ansicht für dich ---------- */
+async function startOwner(){
+  let friends=[],debts=[],deferOpen=null,copyOpen=null,preview=null;
+  const mapD=r=>({id:r.id,friendId:r.friend_id,title:r.title,amount:r.amount_cents,category:r.category,date:r.lent_on,due:r.due,deferDays:r.defer_days,paidAt:r.paid_on});
+  async function load(){const [a,b]=await Promise.all([sb.from('friends').select('*').order('name'),sb.from('debts').select('*')]);
+    if(a.error||b.error){toast('Laden fehlgeschlagen');return false}friends=a.data;debts=b.data.map(mapD);return true}
+  const dbErr=r=>{if(r.error){toast('Speichern fehlgeschlagen: '+r.error.message);load().then(render)}return r};
+  const linkFor=f=>location.origin+location.pathname.replace(/index\.html$/,'')+'#d='+f.token;
+  function textFor(f){const list=debts.filter(d=>d.friendId===f.id&&!d.paidAt);const s=sums(list);
+    return `Hallo ${f.name}, hier deine offene Übersicht:\n`+list.map(d=>{const c=calc(d);return `• ${d.title}: ${money(d.amount)}, fällig ${fmtD(c.eff)}${c.interest?`, plus ${money(c.interest)} Zinsen`:''}${c.status==='late'?' (überfällig)':''}`}).join('\n')+`\nGesamt offen: ${money(s.t)}\n\nLive ansehen: ${linkFor(f)}`}
+  function render(){
+    if(preview){const f=friends.find(x=>x.id===preview);if(f){app.innerHTML=debtorHTML({name:f.name,debts:debts.filter(d=>d.friendId===f.id)},true);return}preview=null}
+    const s=sums(debts),t=today();
+    const byF=friends.map(f=>({f,list:debts.filter(d=>d.friendId===f.id)})).map(x=>({...x,s:sums(x.list)})).sort((a,b)=>b.s.t-a.s.t||a.f.name.localeCompare(b.f.name));
+    const row=d=>{const c=calc(d),left=MAXDEF-(d.deferDays||0);
+      return `<tr class="${c.status}"><td>${esc(d.title)}<div class="sm muted">seit ${fmtD(d.date)}</div></td><td>${esc(CAT[d.category])}</td><td>${fmtD(c.eff)}${d.deferDays?`<div class="sm muted">+${d.deferDays} Tage</div>`:''}</td><td><span class="chip ${c.status}">${STAT[c.status]}${c.status==='late'?' seit '+c.late+' T.':''}</span></td><td class="num">${money(d.amount)}</td><td class="num">${c.interest?money(c.interest):'–'}</td><td><div class="rowacts">${d.paidAt?`<button class="g s" data-act="unpaid" data-id="${esc(d.id)}">Wieder offen</button>`:`<button class="s" data-act="paid" data-id="${esc(d.id)}">Zurückgezahlt</button><button class="g s" data-act="defer" data-id="${esc(d.id)}" ${left<=0?'disabled title="Maximal 1 Monat Aufschub"':''}>Aufschieben</button>`}<button class="g s" data-act="del" data-id="${esc(d.id)}">Löschen</button></div>
+      ${deferOpen===d.id&&!d.paidAt?`<div class="pop"><span class="sm">Aufschieben um (noch ${left} Tage möglich):</span>${[...new Set([7,14,left].filter(n=>n>0&&n<=left))].map(n=>`<button class="g s" data-act="dodefer" data-id="${esc(d.id)}" data-n="${n}">${n===left&&n!==7&&n!==14?'bis zum Maximum ('+n+' T.)':n+' Tage'}</button>`).join('')}</div>`:''}</td></tr>`};
+    app.innerHTML=`<div class="band hero"><div class="kf"><span class="lbl">Dir werden insgesamt geschuldet</span><b id="big">${money(s.t)}</b>
+      <div class="row"><span>davon Zinsen <b>${money(s.i)}</b></span><span>${s.l} überfällig</span><span>${byF.filter(x=>x.s.t>0).length} Personen</span></div></div>
+      <form class="add" id="add" autocomplete="off"><h2>Neue Schuld eintragen</h2>
+      <label class="full">Wer<input name="who" list="fl" required placeholder="Name"><datalist id="fl">${friends.map(f=>`<option value="${esc(f.name)}">`).join('')}</datalist></label>
+      <label class="full">Wofür<input name="title" required maxlength="120" placeholder="z. B. Konzertkarte"></label>
+      <label>Betrag in €<input name="amount" inputmode="decimal" required placeholder="0,00"></label>
+      <label>Kategorie<select name="category"><option value="none">Ohne Kategorie (${RATE} %/Monat)</option><option value="ff">Freunde & Familie (zinsfrei)</option></select></label>
+      <label>Geliehen am<input type="date" name="date" value="${t}" required></label>
+      <label>Fällig am<input type="date" name="due" value="${addDays(t,30)}" required></label>
+      <button class="full" type="submit">Eintragen</button></form></div>
+      <div class="band">${byF.length?byF.map(({f,list,s})=>`<article class="fr"><header><h2>${esc(f.name)}</h2>${s.l?`<span class="chip late">${s.l} überfällig</span>`:''}<span class="tot">${money(s.t)}</span>
+        <div class="acts"><button class="s" data-act="copy" data-f="${esc(f.id)}">Link für ${esc(f.name)} senden</button><button class="g s" data-act="preview" data-f="${esc(f.id)}">Vorschau</button><button class="g s" data-act="newtok" data-f="${esc(f.id)}">Neuen Link erzeugen</button><button class="g s" data-act="delf" data-f="${esc(f.id)}">Person löschen</button></div></header>
+        ${copyOpen===f.id?`<div class="pop"><textarea readonly id="ct">${esc(textFor(f))}</textarea><button class="s" data-act="docopy">Kopieren</button><a class="sm" href="https://wa.me/?text=${encodeURIComponent(textFor(f))}" target="_blank" rel="noopener">Per WhatsApp senden</a></div>`:''}
+        ${list.length?`<table class="stack"><thead><tr><th>Wofür</th><th>Kategorie</th><th>Fällig</th><th>Status</th><th class="num">Betrag</th><th class="num">Zinsen</th><th></th></tr></thead><tbody>${list.sort((a,b)=>(!!a.paidAt-!!b.paidAt)||(a.due<b.due?-1:1)).map(row).join('')}</tbody></table>`:'<p class="empty">Keine Posten.</p>'}</article>`).join(''):'<p class="empty">Noch keine Einträge. Trag oben die erste Schuld ein.</p>'}
+      <p class="note">So rechnet die App: Für Posten „Ohne Kategorie“ laufen ab dem Tag nach der Fälligkeit (plus Aufschub) ${RATE} % Zinsen pro Monat, tageweise anteilig, ohne Zinseszins. „Freunde & Familie“ bleibt zinsfrei. Jeder Posten lässt sich insgesamt um höchstens einen Monat aufschieben. Zinsen zwischen Privatleuten gelten nur, wenn ihr sie vorher vereinbart habt, am besten schriftlich.</p>
+      <p><button class="g s" data-act="logout">Abmelden</button></p></div>`}
+  const upd=async(id,ch,msg)=>{const d=debts.find(x=>x.id===id);if(!d)return;const prev={...d};Object.assign(d,ch);render();
+    const col=x=>({paid_on:x.paidAt,defer_days:x.deferDays});
+    if(!dbErr(await sb.from('debts').update(col(d)).eq('id',id)).error)toast(msg,async()=>{Object.assign(d,prev);render();dbErr(await sb.from('debts').update(col(prev)).eq('id',id))})};
+  app.onsubmit=async e=>{if(e.target.id!=='add')return;e.preventDefault();const F=new FormData(e.target);
+    const who=String(F.get('who')).trim(),amount=Math.round(parseFloat(String(F.get('amount')).replace(/\./g,'').replace(',','.'))*100);
+    if(!who||!(amount>0))return toast('Bitte Name und einen gültigen Betrag angeben');
+    let f=friends.find(x=>x.name.toLowerCase()===who.toLowerCase());
+    if(!f){const r=dbErr(await sb.from('friends').insert({name:who}).select().single());if(r.error)return;f=r.data;friends.push(f)}
+    const date=String(F.get('date')),due0=String(F.get('due'));
+    const r=dbErr(await sb.from('debts').insert({friend_id:f.id,title:String(F.get('title')).trim(),amount_cents:amount,category:F.get('category')==='ff'?'ff':'none',lent_on:date,due:due0<date?date:due0}).select().single());
+    if(r.error)return;const d=mapD(r.data);debts.push(d);render();toast('Eingetragen: '+d.title+' für '+f.name)};
+  app.onclick=async e=>{const b=e.target.closest('button[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id,fid=b.dataset.f;
+    if(a==='paid')upd(id,{paidAt:today()},'Als zurückgezahlt abgehakt');
+    else if(a==='unpaid')upd(id,{paidAt:null},'Wieder als offen markiert');
+    else if(a==='defer'){deferOpen=deferOpen===id?null:id;render()}
+    else if(a==='dodefer'){const d=debts.find(x=>x.id===id);deferOpen=null;const n=Math.min(MAXDEF,(d.deferDays||0)+Number(b.dataset.n));upd(id,{deferDays:n},'Aufgeschoben, neu fällig am '+fmtD(addDays(d.due,n)))}
+    else if(a==='del'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sicher?';return}
+      const d=debts.find(x=>x.id===id);if(dbErr(await sb.from('debts').delete().eq('id',id)).error)return;debts=debts.filter(x=>x.id!==id);render();toast('Gelöscht: '+d.title)}
+    else if(a==='copy'){copyOpen=copyOpen===fid?null:fid;render()}
+    else if(a==='docopy'){const ta=$('#ct');try{await navigator.clipboard.writeText(ta.value);toast('Kopiert. Jetzt an deinen Freund schicken.')}catch(err){ta.select();toast('Text markiert. Bitte manuell kopieren.')}}
+    else if(a==='preview'){preview=fid;render();scrollTo(0,0)}
+    else if(a==='endpreview'){preview=null;render()}
+    else if(a==='newtok'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Alter Link geht dann nicht mehr. Sicher?';return}
+      const tok=crypto.randomUUID().replace(/-/g,'');if(dbErr(await sb.from('friends').update({token:tok}).eq('id',fid)).error)return;friends.find(x=>x.id===fid).token=tok;copyOpen=fid;render();toast('Neuer Link erzeugt')}
+    else if(a==='delf'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Mit allen Posten löschen?';return}
+      if(dbErr(await sb.from('friends').delete().eq('id',fid)).error)return;const f=friends.find(x=>x.id===fid);friends=friends.filter(x=>x.id!==fid);debts=debts.filter(d=>d.friendId!==fid);render();toast(f.name+' gelöscht')}
+    else if(a==='logout'){await sb.auth.signOut();loginView()}};
+  if(await load())render();
+  document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&!deferOpen&&!copyOpen&&await load())render()});
+}
+
+(async()=>{
+  const m=location.hash.match(/^#d=([0-9a-f]{32})$/);
+  if(m){ls.set('sb-debtor',m[1]);return startDebtor(m[1])}
+  const {data}=await sb.auth.getSession();
+  if(data.session)return startOwner();
+  const saved=ls.get('sb-debtor');if(saved&&/^[0-9a-f]{32}$/.test(saved))return startDebtor(saved);
+  loginView();
+})();
+})();</script></body></html>
