@@ -45,6 +45,8 @@ td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 tr.paid td:not(:last-child){color:var(--mut)}
 .rowacts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .tab{display:inline-flex;gap:8px;align-items:center;min-height:44px;padding:8px 14px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:700;border:1.5px solid var(--line)}.tab.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.qr{background:#fff;padding:10px;border-radius:6px;width:max-content}.qr img,.qr canvas{display:block}
+.payopts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;width:100%}.payopts>div{display:flex;flex-direction:column;gap:8px}
 .pop a{color:var(--ink);font-weight:700;align-self:center}
 .pop{background:var(--card);padding:12px;border-radius:6px;margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .hits{display:flex;flex-direction:column;gap:6px;width:100%}
@@ -59,6 +61,7 @@ textarea{width:100%;min-height:140px;font:inherit;font-size:14px;padding:10px;bo
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-size:13px}.stack td:empty{display:none}.rowacts{justify-content:flex-start}form.add{grid-template-columns:minmax(0,1fr)}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script src="config.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head><body>
 <main id="app"><div class="band"><h1>Schuldenbuch</h1><p class="muted">Lade …</p></div></main>
@@ -104,15 +107,21 @@ function loginView(msg){
 async function startApp(session){
   const me=session.user, myEmail=(me.email||'').toLowerCase();
   let myName=me.user_metadata?.display_name||me.user_metadata?.full_name||me.user_metadata?.name||'';
-  let debts=[],open=null,copyOpen=null,busy=false;
+  let debts=[],pay={},open=null,copyOpen=null,payOpen=null,busy=false;
   const tab=()=>location.hash==='#zahle'?'zahle':'bekomme';
-  async function load(){const r=await sb.from('debts').select('*').order('due');if(r.error){toast('Laden fehlgeschlagen');return false}debts=r.data;return true}
+  async function load(){const [r,p]=await Promise.all([sb.from('debts').select('*').order('due'),sb.from('payment_info').select('*')]);if(r.error){toast('Laden fehlgeschlagen');return false}debts=r.data;pay={};for(const x of p.data||[])pay[x.user_id]=x;return true}
+  const ibanOk=v=>{if(!/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(v))return false;const r=(v.slice(4)+v.slice(0,4)).replace(/[A-Z]/g,c=>c.charCodeAt(0)-55);let m=0;for(const ch of r)m=(m*10+Number(ch))%97;return m===1};
+  const fmtIban=v=>v.replace(/(.{4})/g,'$1 ').trim();
+  const epc=(p,amount,ref)=>['BCD','002','1','SCT','',(p.holder||'').slice(0,70),p.iban,'EUR'+(amount/100).toFixed(2),'','',ref.slice(0,140)].join('\n');
+  const payPop=(d,c)=>{if(payOpen!==d.id)return '';const p=pay[d.creditor_id];const ref='Schuldenbuch: '+d.title;
+    if(!p||(!p.paypal&&!p.iban))return `<div class="pop"><span class="sm">${esc(d.creditor_name)} hat noch keine Zahlungsdaten hinterlegt. Frag direkt nach, wie du zahlen sollst.</span></div>`;
+    return `<div class="pop"><div class="payopts">${p.paypal?`<div><b>PayPal</b><a class="tab on" href="https://paypal.me/${encodeURIComponent(p.paypal)}/${(c.total/100).toFixed(2)}EUR" target="_blank" rel="noopener">${money(c.total)} mit PayPal zahlen</a><span class="sm muted">In PayPal gehen auch Karte, Apple Pay oder Google Pay, wenn dein Konto das anbietet.</span></div>`:''}${p.iban?`<div><b>Überweisung</b><span class="sm">${esc(p.holder||'')}<br>${esc(fmtIban(p.iban))}<br>Betrag ${money(c.total)} · Zweck „${esc(ref)}“</span><button class="g s" data-act="copyiban" data-id="${esc(d.id)}">IBAN kopieren</button><div class="qr" data-epc="${esc(epc(p,c.total,ref))}" aria-label="GiroCode für die Banking-App"></div><span class="sm muted">GiroCode: in der Banking-App scannen, alles ist ausgefüllt.</span></div>`:''}</div><span class="sm">Danach auf „Ich habe bezahlt“ tippen.</span></div>`};
   const dbErr=r=>{if(r.error){toast('Nicht gespeichert: '+r.error.message);load().then(render)}return r};
   const inviteText=(name,list)=>{const s=sums(list);return `Hallo ${name}, hier ist deine Übersicht bei mir (${money(s.t)} offen):\n`+list.filter(d=>!d.paid_on).map(d=>{const c=calc(d);return `• ${d.title}: ${money(d.amount_cents)}, fällig ${fmtD(c.eff)}${c.interest?`, plus ${money(c.interest)} Zinsen`:''}`}).join('\n')+`\n\nLive ansehen, aufschieben oder als bezahlt melden: ${APPURL}\nMelde dich dort mit ${list[0].debtor_email} an.`};
   const chip=(d,c)=>`<span class="chip ${c.status}">${STAT[c.status]}${c.status==='late'?' seit '+c.late+' T.':''}${c.status==='paid'?' am '+fmtD(d.paid_on):''}</span>${d.claimed_paid_on&&!d.paid_on?`<div class="chip deferred">Als bezahlt gemeldet am ${fmtD(d.claimed_paid_on)}</div>`:''}${d.disputed?'<div class="chip late">Widersprochen</div>':''}`;
   const deferPop=d=>{const left=MAXDEF-(d.defer_days||0);return open===d.id&&!d.paid_on?`<div class="pop"><span class="sm">Aufschieben um (noch ${left} Tage möglich):</span>${[...new Set([7,14,left].filter(n=>n>0&&n<=left))].map(n=>`<button class="g s" data-act="dodefer" data-id="${esc(d.id)}" data-n="${n}">${n===left&&n!==7&&n!==14?'bis zum Maximum ('+n+' T.)':n+' Tage'}</button>`).join('')}</div>`:''};
   const head=['Wofür','Kategorie','Fällig','Status','Betrag','Zinsen',''];
-  const table=(list,acts)=>`<table class="stack"><thead><tr>${head.map((h,i)=>`<th${i===4||i===5?' class="num"':''}>${h}</th>`).join('')}</tr></thead><tbody>${list.sort((a,b)=>(!!a.paid_on-!!b.paid_on)||(a.due<b.due?-1:1)).map(d=>{const c=calc(d);return `<tr class="${c.status}"><td>${esc(d.title)}<div class="sm muted">seit ${fmtD(d.lent_on)}</div></td><td>${esc(CAT[d.category])}</td><td>${fmtD(c.eff)}${d.defer_days?`<div class="sm muted">+${esc(d.defer_days)} Tage</div>`:''}</td><td>${chip(d,c)}</td><td class="num">${money(d.amount_cents)}</td><td class="num">${c.interest?money(c.interest):'–'}</td><td><div class="rowacts">${acts(d,c)}</div>${deferPop(d)}</td></tr>`}).join('')}</tbody></table>`;
+  const table=(list,acts)=>`<table class="stack"><thead><tr>${head.map((h,i)=>`<th${i===4||i===5?' class="num"':''}>${h}</th>`).join('')}</tr></thead><tbody>${list.sort((a,b)=>(!!a.paid_on-!!b.paid_on)||(a.due<b.due?-1:1)).map(d=>{const c=calc(d);return `<tr class="${c.status}"><td>${esc(d.title)}<div class="sm muted">seit ${fmtD(d.lent_on)}</div></td><td>${esc(CAT[d.category])}</td><td>${fmtD(c.eff)}${d.defer_days?`<div class="sm muted">+${esc(d.defer_days)} Tage</div>`:''}</td><td>${chip(d,c)}</td><td class="num">${money(d.amount_cents)}</td><td class="num">${c.interest?money(c.interest):'–'}</td><td><div class="rowacts">${acts(d,c)}</div>${deferPop(d)}${payPop(d,c)}</td></tr>`}).join('')}</tbody></table>`;
   const group=(list,key)=>{const m=new Map();for(const d of list){const k=key(d);if(!m.has(k))m.set(k,[]);m.get(k).push(d)}return [...m.values()].map(l=>({list:l,s:sums(l)})).sort((a,b)=>b.s.t-a.s.t)};
   const btn=(act,id,label,cls='g s',dis='')=>`<button class="${cls}" data-act="${act}" data-id="${esc(id)}" ${dis}>${label}</button>`;
   function render(){
@@ -131,6 +140,8 @@ async function startApp(session){
       <label>Geliehen am<input type="date" name="date" value="${t}" required></label>
       <label>Fällig am<input type="date" name="due" value="${addDays(t,30)}" required></label>
       <button class="full" type="submit">Eintragen</button></form></div>
+      <div class="band"><details class="fr" ${pay[me.id]?.paypal||pay[me.id]?.iban?'':'open'}><summary><h2 style="display:inline">So bekommst du dein Geld</h2> <span class="sm muted">${pay[me.id]?.paypal||pay[me.id]?.iban?'hinterlegt':'noch nichts hinterlegt'}</span></summary>
+      <form class="add" id="payf" style="margin-top:12px;max-width:640px"><label>PayPal.me-Name<input name="paypal" maxlength="40" placeholder="z. B. maxmuster" value="${esc(pay[me.id]?.paypal||'')}"></label><label>Kontoinhaber<input name="holder" maxlength="70" value="${esc(pay[me.id]?.holder||myName)}"></label><label class="full">IBAN<input name="iban" maxlength="42" placeholder="DE.." value="${esc(fmtIban(pay[me.id]?.iban||''))}"></label><span class="sm muted full">Nur Leute, die dir laut einem offenen Posten etwas schulden, sehen diese Angaben. Sie zahlen damit direkt an dich, die App bekommt kein Geld.</span><button class="full" type="submit">Speichern</button></form></details></div>
       <div class="band">${mine.length?group(mine,d=>d.debtor_email.toLowerCase()).map(({list,s})=>{const d0=list[0],k=d0.debtor_email.toLowerCase();return `<article class="fr"><header><h2>${esc(d0.debtor_name)}</h2><span class="sm muted">${esc(d0.debtor_email)}</span>${s.l?`<span class="chip late">${s.l} überfällig</span>`:''}<span class="tot">${money(s.t)}</span>
         <div class="acts"><button class="s" data-act="copy" data-k="${esc(k)}">Übersicht an ${esc(d0.debtor_name)} senden</button></div></header>
         ${copyOpen===k?`<div class="pop"><textarea readonly id="ct">${esc(inviteText(d0.debtor_name,list))}</textarea><button class="s" data-act="docopy">Kopieren</button><a class="sm" href="https://wa.me/?text=${encodeURIComponent(inviteText(d0.debtor_name,list))}" target="_blank" rel="noopener">Per WhatsApp senden</a></div>`:''}
@@ -139,13 +150,17 @@ async function startApp(session){
       body=`<div class="band hero"><div class="kf"><span class="lbl">Du schuldest insgesamt</span><b>${money(so.t)}</b><div class="row"><span>davon Zinsen <b>${money(so.i)}</b></span><span>${so.l} überfällig</span></div></div>
       <div><h2>Was du zurückzahlst</h2><p class="muted">Hier stehen alle Posten, die jemand für deine E-Mail-Adresse (${esc(myEmail)}) eingetragen hat. Du kannst jeden Posten insgesamt bis zu einen Monat aufschieben, eine Zahlung melden oder widersprechen, wenn etwas nicht stimmt.</p></div></div>
       <div class="band">${owe.length?group(owe,d=>d.creditor_id).map(({list,s})=>`<article class="fr"><header><h2>an ${esc(list[0].creditor_name)}</h2>${s.l?`<span class="chip late">${s.l} überfällig</span>`:''}<span class="tot">${money(s.t)}</span></header>
-        ${table(list,(d,c)=>d.paid_on?'':(d.claimed_paid_on?btn('unclaim',d.id,'Meldung zurückziehen'):btn('claim',d.id,'Ich habe bezahlt','s'))+btn('defer',d.id,'Aufschieben','g s',MAXDEF-(d.defer_days||0)<=0?'disabled':'')+btn('dispute',d.id,d.disputed?'Widerspruch zurückziehen':'Stimmt nicht'))}</article>`).join(''):'<p class="empty">Du schuldest gerade niemandem etwas.</p>'}</div>`;
+        ${table(list,(d,c)=>d.paid_on?'':btn('pay',d.id,'Bezahlen','s')+(d.claimed_paid_on?btn('unclaim',d.id,'Meldung zurückziehen'):btn('claim',d.id,'Ich habe bezahlt'))+btn('defer',d.id,'Aufschieben','g s',MAXDEF-(d.defer_days||0)<=0?'disabled':'')+btn('dispute',d.id,d.disputed?'Widerspruch zurückziehen':'Stimmt nicht'))}</article>`).join(''):'<p class="empty">Du schuldest gerade niemandem etwas.</p>'}</div>`;
     }
     app.innerHTML=`<div class="band" style="padding-bottom:0"><nav class="acts" style="align-items:center"><a class="tab ${T==='bekomme'?'on':''}" href="#bekomme">Ich bekomme <b>${money(sm.t)}</b></a><a class="tab ${T==='zahle'?'on':''}" href="#zahle">Ich zahle zurück <b>${money(so.t)}</b></a><span class="sm muted" style="margin-left:auto">${esc(myName||myEmail)}</span><button class="g s" data-act="logout">Abmelden</button></nav></div>${body}
-      <div class="band"><p class="note">So rechnet die App: Für Posten „Ohne Kategorie“ laufen ab dem Tag nach der Fälligkeit (plus Aufschub) ${RATE} % Zinsen pro Monat, tageweise anteilig, ohne Zinseszins. „Freunde & Familie“ bleibt zinsfrei. Jeder Posten lässt sich insgesamt um höchstens einen Monat aufschieben. Zinsen zwischen Privatleuten gelten nur, wenn beide sie vorher vereinbart haben, am besten schriftlich.</p></div>`}
+      <div class="band"><p class="note">So rechnet die App: Für Posten „Ohne Kategorie“ laufen ab dem Tag nach der Fälligkeit (plus Aufschub) ${RATE} % Zinsen pro Monat, tageweise anteilig, ohne Zinseszins. „Freunde & Familie“ bleibt zinsfrei. Jeder Posten lässt sich insgesamt um höchstens einen Monat aufschieben. Zinsen zwischen Privatleuten gelten nur, wenn beide sie vorher vereinbart haben, am besten schriftlich.</p></div>`;
+    if(window.QRCode)app.querySelectorAll('.qr[data-epc]').forEach(el=>{try{new QRCode(el,{text:el.dataset.epc,width:180,height:180,correctLevel:QRCode.CorrectLevel.M})}catch(e){el.remove()}});else app.querySelectorAll('.qr').forEach(el=>el.remove())}
   const set=async(id,ch,msg,undoable=true)=>{const d=debts.find(x=>x.id===id);if(!d)return;const prev={};for(const k in ch)prev[k]=d[k];Object.assign(d,ch);open=null;render();
     if(!dbErr(await sb.from('debts').update(ch).eq('id',id)).error)toast(msg,undoable?async()=>{Object.assign(d,prev);render();dbErr(await sb.from('debts').update(prev).eq('id',id))}:null)};
-  app.onsubmit=async e=>{if(e.target.id!=='add')return;e.preventDefault();const F=new FormData(e.target);
+  app.onsubmit=async e=>{if(e.target.id==='payf'){e.preventDefault();const F=new FormData(e.target);const paypal=String(F.get('paypal')).trim().replace(/^.*paypal\.me\//i,'').replace(/\/.*$/,'')||null,iban=String(F.get('iban')).toUpperCase().replace(/\s/g,'')||null,holder=String(F.get('holder')).trim()||null;
+    if(paypal&&!/^[A-Za-z0-9]{1,40}$/.test(paypal))return toast('Der PayPal.me-Name darf nur Buchstaben und Ziffern enthalten');if(iban&&!ibanOk(iban))return toast('Die IBAN stimmt nicht. Bitte prüfen.');if(iban&&!holder)return toast('Bitte den Kontoinhaber angeben');
+    const r=dbErr(await sb.from('payment_info').upsert({user_id:me.id,paypal,iban,holder,updated_at:new Date().toISOString()}).select().single());if(r.error)return;pay[me.id]=r.data;render();return toast('Zahlungsdaten gespeichert')}
+    if(e.target.id!=='add')return;e.preventDefault();const F=new FormData(e.target);
     if(!myName){const n=String(F.get('myname')||'').trim();if(!n)return;const r=await sb.auth.updateUser({data:{display_name:n}});if(r.error)return toast(r.error.message);myName=n}
     const amount=Math.round(parseFloat(String(F.get('amount')).replace(/\./g,'').replace(',','.'))*100),email=String(F.get('email')).trim().toLowerCase();
     if(!(amount>0))return toast('Bitte einen gültigen Betrag angeben');if(email===myEmail)return toast('Du kannst dir nicht selbst etwas schulden');
@@ -155,7 +170,9 @@ async function startApp(session){
   app.onclick=async e=>{const b=e.target.closest('button[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id,d=debts.find(x=>x.id===id);
     if(a==='paid')set(id,{paid_on:today()},'Als zurückgezahlt abgehakt');
     else if(a==='unpaid')set(id,{paid_on:null},'Wieder als offen markiert');
-    else if(a==='defer'){open=open===id?null:id;render()}
+    else if(a==='defer'){open=open===id?null:id;payOpen=null;render()}
+    else if(a==='pay'){payOpen=payOpen===id?null:id;open=null;render()}
+    else if(a==='copyiban'){try{await navigator.clipboard.writeText(pay[d.creditor_id].iban);toast('IBAN kopiert')}catch(err){toast('Bitte die IBAN manuell abschreiben')}}
     else if(a==='dodefer'){const n=Math.min(MAXDEF,(d.defer_days||0)+Number(b.dataset.n));set(id,{defer_days:n},'Aufgeschoben, neu fällig am '+fmtD(addDays(d.due,n)),d.creditor_id===me.id)}
     else if(a==='claim')set(id,{claimed_paid_on:today()},'Zahlung gemeldet. '+d.creditor_name+' bestätigt sie.')
     else if(a==='unclaim')set(id,{claimed_paid_on:null},'Meldung zurückgezogen',false)
@@ -165,8 +182,8 @@ async function startApp(session){
     else if(a==='copy'){copyOpen=copyOpen===b.dataset.k?null:b.dataset.k;render()}
     else if(a==='docopy'){const ta=$('#ct');try{await navigator.clipboard.writeText(ta.value);toast('Kopiert. Jetzt verschicken.')}catch(err){ta.select();toast('Text markiert. Bitte manuell kopieren.')}}
     else if(a==='logout'){await sb.auth.signOut();loginView()}};
-  window.addEventListener('hashchange',()=>{open=null;copyOpen=null;render()});
-  const refresh=async()=>{if(busy||open||copyOpen||document.activeElement?.closest?.('form'))return;busy=true;if(await load())render();busy=false};
+  window.addEventListener('hashchange',()=>{open=null;copyOpen=null;payOpen=null;render()});
+  const refresh=async()=>{if(busy||open||copyOpen||payOpen||document.activeElement?.closest?.('form'))return;busy=true;if(await load())render();busy=false};
   if(await load())render();
   setInterval(refresh,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 }

@@ -63,3 +63,20 @@ drop trigger if exists debts_guard on public.debts;
 create trigger debts_guard before update on public.debts for each row execute function public.debts_guard();
 
 drop function if exists public.debtor_view(text);
+
+-- Zahlungsdaten des Empfängers (PayPal.me, IBAN). Sichtbar nur für den Besitzer
+-- und für Leute, die ihm laut einem Posten etwas schulden.
+create table if not exists public.payment_info(
+  user_id uuid primary key default auth.uid() references auth.users on delete cascade,
+  paypal text check (paypal ~ '^[A-Za-z0-9]{1,40}$'),
+  iban text check (iban ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'),
+  holder text check (char_length(holder) <= 70),
+  updated_at timestamptz not null default now());
+alter table public.payment_info enable row level security;
+drop policy if exists pay_own on public.payment_info;
+create policy pay_own on public.payment_info for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists pay_debtors on public.payment_info;
+create policy pay_debtors on public.payment_info for select to authenticated
+  using (exists (select 1 from public.debts d where d.creditor_id = payment_info.user_id
+                 and lower(d.debtor_email) = public.my_email() and d.paid_on is null));
