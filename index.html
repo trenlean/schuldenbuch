@@ -146,9 +146,8 @@ async function startApp(session){
   const epc=(p,amount,ref)=>['BCD','002','1','SCT','',(p.holder||'').slice(0,70),p.iban,'EUR'+(amount/100).toFixed(2),'','',ref.slice(0,140)].join('\n');
   const go=h=>{location.hash=h};
   const normPhone=v=>{let x=String(v||'').replace(/[^0-9+]/g,'');if(!x)return null;if(x.startsWith('+'))x=x.slice(1);else if(x.startsWith('00'))x=x.slice(2);else if(x.startsWith('0'))x='49'+x.slice(1);return /^[0-9]{6,15}$/.test(x)?x:undefined};
-  const inviter=supabase.createClient(CFG.url,CFG.anonKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'sb-invite',flowType:'implicit'}});
-  const sendMail=async d=>{const {error}=await inviter.auth.signInWithOtp({email:d.debtor_email,options:{emailRedirectTo:APPURL,shouldCreateUser:true}});
-    if(error){toast(/rate|seconds|limit/i.test(error.message)?'E-Mail gerade nicht möglich, bitte später nochmal versuchen':'E-Mail nicht verschickt: '+error.message);return false}return true};
+  const sendMail=async(d,kind)=>{try{const {data,error}=await sb.functions.invoke('send-mail',{body:{id:d.id,kind}});
+    if(error||data?.error){let m=data?.error||'';try{m=m||(await error.context.json()).error}catch(e){}toast('E-Mail nicht verschickt'+(m?': '+m:'. Ist die E-Mail-Funktion eingerichtet?'));return false}return true}catch(e){toast('E-Mail nicht verschickt');return false}};
   const newText=d=>{const c=calc(d);return `Hallo ${d.debtor_name}, ich habe im Schuldenbuch „${d.title}“ über ${money(c.total)} eingetragen, fällig am ${dlong(c.eff)}.\n\nDu kannst es hier ansehen, aufschieben oder direkt bezahlen: ${APPURL}\nMelde dich mit ${d.debtor_email} an.`};
   const waLink=(d,t)=>`https://wa.me/${d.debtor_phone}?text=${encodeURIComponent(t)}`;
   const remind=d=>{const c=calc(d);return `Hallo ${d.debtor_name}, kurze Erinnerung: „${d.title}“ über ${money(c.total)}${c.late?' ist seit '+c.late+' Tagen fällig':', fällig am '+dlong(c.eff)}.\n\nDu kannst es hier ansehen, aufschieben oder bezahlen: ${APPURL}\nMelde dich mit ${d.debtor_email} an.`};
@@ -235,7 +234,7 @@ async function startApp(session){
     <span aria-hidden="true" style="width:88px;height:88px;border-radius:999px;background:#1c1c1c;display:flex;align-items:center;justify-content:center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
     <h1 class="disp" style="margin:12px 0 0;font-size:36px;line-height:40px">Eingetragen</h1>
     <p style="margin:0;font-size:17px;font-weight:600">${money(d.amount_cents)} von ${esc(d.debtor_name)}</p>
-    <p class="sub" style="margin:0;max-width:300px;font-size:15px;line-height:22px">${ui.mailed?`${esc(d.debtor_name)} bekommt eine E-Mail an ${esc(d.debtor_email)} und sieht den Posten nach dem Anmelden.`:`${esc(d.debtor_name)} sieht den Posten nach der Anmeldung mit ${esc(d.debtor_email)}.`}</p></div>
+    <p class="sub" style="margin:0;max-width:300px;font-size:15px;line-height:22px">${ui.mailed?`${esc(d.debtor_name)} hat eine E-Mail an ${esc(d.debtor_email)} bekommen und sieht den Posten nach der Anmeldung.`:`${esc(d.debtor_name)} sieht den Posten nach der Anmeldung mit ${esc(d.debtor_email)}.`}</p></div>
     <div class="btns">${d.debtor_phone?`<a class="pri" href="${esc(waLink(d,newText(d)))}" target="_blank" rel="noopener">Per WhatsApp Bescheid geben</a>`:''}
     <a class="${d.debtor_phone?'sec c':'pri'}" href="#d-${esc(d.id)}">Fertig</a></div>`);
   }
@@ -311,7 +310,7 @@ async function startApp(session){
     const phone=normPhone(F.get('phone'));if(phone===undefined)return toast('Die Handynummer sieht nicht richtig aus');
     const date=String(F.get('date')),due0=String(F.get('due'));
     const r=dbErr(await sb.from('debts').insert({debtor_phone:phone,creditor_name:myName,debtor_email:email,debtor_name:String(F.get('who')).trim(),title:String(F.get('title')).trim(),amount_cents:amount,category:F.get('category')==='ff'?'ff':'none',lent_on:date,due:due0<date?date:due0}).select().single());
-    if(r.error)return;debts.push(r.data);setSide('get');ui.mailed=F.get('mail')?await sendMail(r.data):null;go('ok-'+r.data.id)};
+    if(r.error)return;debts.push(r.data);setSide('get');ui.mailed=F.get('mail')?await sendMail(r.data,'new'):null;go('ok-'+r.data.id)};
   app.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,d=ui.d&&debts.find(x=>x.id===ui.d.id);
     if(a==='side'){e.preventDefault();setSide(b.dataset.s);listView()}
     else if(a==='filter'){filter=b.dataset.k&&filter!==b.dataset.k?b.dataset.k:null;listView()}
@@ -324,7 +323,7 @@ async function startApp(session){
     else if(a==='dodefer'){const n=Math.min(MAXDEF,(d.defer_days||0)+ui.w);ui.w=null;set(d,{defer_days:n},'Aufgeschoben bis '+dlong(addDays(d.due,n)),mineOf(d),'d-'+d.id)}
     else if(a==='method'){ui.m=b.dataset.k;payView(d)}
     else if(a==='copyiban'){try{await navigator.clipboard.writeText(pay[d.creditor_id].iban);toast('IBAN kopiert')}catch(err){toast('Bitte die IBAN abschreiben')}}
-    else if(a==='mailremind'){b.disabled=true;if(await sendMail(d))toast('E-Mail an '+d.debtor_email+' verschickt');b.disabled=false}
+    else if(a==='mailremind'){b.disabled=true;if(await sendMail(d,'remind'))toast('E-Mail an '+d.debtor_email+' verschickt');b.disabled=false}
     else if(a==='remind'){const t=remind(d);try{if(navigator.share){await navigator.share({text:t});return}}catch(err){return}try{await navigator.clipboard.writeText(t);toast('Erinnerung kopiert, jetzt z. B. per WhatsApp schicken')}catch(err){toast('Teilen nicht möglich')}}
     else if(a==='del'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Wirklich löschen?';return}
       if(dbErr(await sb.from('debts').delete().eq('id',d.id)).error)return;debts=debts.filter(x=>x.id!==d.id);toast('Gelöscht: '+d.title);go('')}
