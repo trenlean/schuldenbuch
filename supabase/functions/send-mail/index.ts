@@ -79,11 +79,13 @@ ${p.paypal ? row("PayPal", `<a href="https://paypal.me/${encodeURIComponent(p.pa
       host: Deno.env.get("SMTP_HOST"), port, secure: port === 465,
       auth: { user: Deno.env.get("SMTP_USER"), pass: Deno.env.get("SMTP_PASS") },
     });
-    await t.sendMail({
+    const info = await t.sendMail({
       from: `"Schuldenbuch" <${Deno.env.get("SMTP_USER")}>`, to: d.debtor_email,
       replyTo: u.user.email ?? undefined, subject, html, text,
     });
-    return json({ ok: true });
+    console.log("smtp", JSON.stringify({ to: d.debtor_email, accepted: info.accepted, rejected: info.rejected, response: info.response }));
+    if (!info.accepted?.length) return json({ error: "Vom Mailserver abgelehnt: " + info.response }, 502);
+    return json({ ok: true, response: info.response, accepted: info.accepted });
   } catch (e) {
     return json({ error: String((e as Error)?.message ?? e) }, 500);
   }
