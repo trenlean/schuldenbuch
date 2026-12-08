@@ -1,43 +1,65 @@
--- Schuldenbuch: einmal im Supabase "SQL Editor" ausführen
-create table if not exists public.friends(
-  id uuid primary key default gen_random_uuid(),
-  owner uuid not null default auth.uid() references auth.users on delete cascade,
-  name text not null check (char_length(name) between 1 and 80),
-  token text not null unique default replace(gen_random_uuid()::text,'-',''),
-  created_at timestamptz not null default now());
+-- Schuldenbuch (Mehrbenutzer): einmal im Supabase "SQL Editor" ausführen.
+-- Jede Schuld gehört dem Gläubiger (creditor). Der Schuldner sieht sie, sobald er sich
+-- mit der E-Mail-Adresse anmeldet, die der Gläubiger eingetragen hat.
 
 create table if not exists public.debts(
   id uuid primary key default gen_random_uuid(),
-  owner uuid not null default auth.uid() references auth.users on delete cascade,
-  friend_id uuid not null references public.friends on delete cascade,
+  creditor_id uuid not null default auth.uid() references auth.users on delete cascade,
+  creditor_name text not null check (char_length(creditor_name) between 1 and 80),
+  debtor_email text not null check (debtor_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  debtor_name text not null check (char_length(debtor_name) between 1 and 80),
   title text not null check (char_length(title) between 1 and 120),
-  amount_cents integer not null check (amount_cents > 0),
+  amount_cents integer not null check (amount_cents > 0 and amount_cents < 100000000),
   category text not null default 'none' check (category in ('ff','none')),
   lent_on date not null default current_date,
   due date not null,
   defer_days integer not null default 0 check (defer_days between 0 and 30),
   paid_on date,
+  claimed_paid_on date,
+  disputed boolean not null default false,
   created_at timestamptz not null default now());
 
-alter table public.friends enable row level security;
+create index if not exists debts_creditor on public.debts(creditor_id);
+create index if not exists debts_debtor on public.debts(lower(debtor_email));
+
 alter table public.debts enable row level security;
 
-drop policy if exists own_friends on public.friends;
-create policy own_friends on public.friends for all to authenticated
-  using (owner = auth.uid()) with check (owner = auth.uid());
-drop policy if exists own_debts on public.debts;
-create policy own_debts on public.debts for all to authenticated
-  using (owner = auth.uid())
-  with check (owner = auth.uid() and exists (select 1 from public.friends f where f.id = friend_id and f.owner = auth.uid()));
+create or replace function public.my_email() returns text language sql stable as
+$$ select lower(coalesce(auth.jwt()->>'email','')) $$;
 
--- Freundes-Ansicht: gibt nur die Posten zur passenden geheimen Kennung zurück
-create or replace function public.debtor_view(p_token text) returns json
-language sql stable security definer set search_path = public as $$
-  select json_build_object('name', f.name, 'debts', coalesce((
-    select json_agg(json_build_object('title', d.title, 'amount', d.amount_cents, 'category', d.category,
-      'date', d.lent_on, 'due', d.due, 'deferDays', d.defer_days, 'paidAt', d.paid_on) order by d.due)
-    from public.debts d where d.friend_id = f.id), '[]'::json))
-  from public.friends f where length(p_token) = 32 and f.token = p_token;
-$$;
-revoke all on function public.debtor_view(text) from public;
-grant execute on function public.debtor_view(text) to anon, authenticated;
+drop policy if exists debts_read on public.debts;
+create policy debts_read on public.debts for select to authenticated
+  using (creditor_id = auth.uid() or lower(debtor_email) = public.my_email());
+drop policy if exists debts_insert on public.debts;
+create policy debts_insert on public.debts for insert to authenticated
+  with check (creditor_id = auth.uid() and lower(debtor_email) <> public.my_email());
+drop policy if exists debts_update on public.debts;
+create policy debts_update on public.debts for update to authenticated
+  using (creditor_id = auth.uid() or lower(debtor_email) = public.my_email());
+drop policy if exists debts_delete on public.debts;
+create policy debts_delete on public.debts for delete to authenticated
+  using (creditor_id = auth.uid());
+
+-- Der Schuldner darf nur aufschieben (nie zurück), "bezahlt" melden und widersprechen.
+create or replace function public.debts_guard() returns trigger language plpgsql as $$
+begin
+  new.creditor_id := old.creditor_id;
+  if old.creditor_id = auth.uid() then
+    return new;
+  end if;
+  if (new.creditor_name, new.debtor_email, new.debtor_name, new.title, new.amount_cents, new.category,
+      new.lent_on, new.due, new.paid_on, new.created_at)
+     is distinct from
+     (old.creditor_name, old.debtor_email, old.debtor_name, old.title, old.amount_cents, old.category,
+      old.lent_on, old.due, old.paid_on, old.created_at) then
+    raise exception 'Nur der Gläubiger kann diesen Posten ändern';
+  end if;
+  if new.defer_days < old.defer_days then
+    raise exception 'Ein Aufschub kann nicht zurückgenommen werden';
+  end if;
+  return new;
+end $$;
+drop trigger if exists debts_guard on public.debts;
+create trigger debts_guard before update on public.debts for each row execute function public.debts_guard();
+
+drop function if exists public.debtor_view(text);

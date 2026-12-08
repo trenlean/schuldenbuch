@@ -44,6 +44,7 @@ td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .chip{font-size:13px;font-weight:700;white-space:nowrap}.chip.late{color:var(--red)}.chip.deferred{color:var(--mut)}.chip.paid{color:var(--ok)}
 tr.paid td:not(:last-child){color:var(--mut)}
 .rowacts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.tab{display:inline-flex;gap:8px;align-items:center;min-height:44px;padding:8px 14px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:700;border:1.5px solid var(--line)}.tab.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .pop a{color:var(--ink);font-weight:700;align-self:center}
 .pop{background:var(--card);padding:12px;border-radius:6px;margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .hits{display:flex;flex-direction:column;gap:6px;width:100%}
@@ -71,14 +72,14 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+
 const dnum=s=>{const [y,m,d]=String(s).slice(0,10).split('-').map(Number);return Date.UTC(y,m-1,d)/864e5};
 const addDays=(s,n)=>{const t=new Date((dnum(s)+n)*864e5);return t.getUTCFullYear()+'-'+pad(t.getUTCMonth()+1)+'-'+pad(t.getUTCDate())};
 const fmtD=s=>{if(!s)return'';const [y,m,d]=String(s).slice(0,10).split('-');return d+'.'+m+'.'+y};
-const MAXDEF=30, RATE=2, CFG=window.SB_CONFIG||{}, OWNER=CFG.ownerName||'deinem Gläubiger';
+const MAXDEF=30, RATE=2, CFG=window.SB_CONFIG||{}, PROV=CFG.providers||[];
 const STAT={open:'Offen',deferred:'Aufgeschoben',late:'Überfällig',paid:'Zurückgezahlt'};
 const CAT={ff:'Freunde & Familie',none:'Ohne Kategorie'};
-const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
-function calc(d){const eff=addDays(d.due,d.deferDays||0),end=d.paidAt||today();const late=Math.max(0,dnum(end)-dnum(eff));
-  const interest=d.category==='ff'?0:Math.round(d.amount*RATE/100*late/30);
-  return {eff,late,interest,total:d.amount+interest,status:d.paidAt?'paid':late>0?'late':(d.deferDays>0?'deferred':'open')}}
-function sums(list){let t=0,i=0,l=0;for(const d of list){if(d.paidAt)continue;const c=calc(d);t+=c.total;i+=c.interest;if(c.status==='late')l++}return {t,i,l}}
+const APPURL=location.origin+location.pathname.replace(/index\.html$/,'');
+function calc(d){const eff=addDays(d.due,d.defer_days||0),end=d.paid_on||today();const late=Math.max(0,dnum(end)-dnum(eff));
+  const interest=d.category==='ff'?0:Math.round(d.amount_cents*RATE/100*late/30);
+  return {eff,late,interest,total:d.amount_cents+interest,status:d.paid_on?'paid':late>0?'late':(d.defer_days>0?'deferred':'open')}}
+function sums(list){let t=0,i=0,l=0;for(const d of list){if(d.paid_on)continue;const c=calc(d);t+=c.total;i+=c.interest;if(c.status==='late')l++}return {t,i,l}}
 let toastT,undoFn;
 function toast(msg,undo){$('#tmsg').textContent=msg;undoFn=undo;$('#tundo').style.display=undo?'':'none';$('#toast').style.display='flex';clearTimeout(toastT);toastT=setTimeout(()=>$('#toast').style.display='none',6000)}
 $('#tundo').onclick=()=>{$('#toast').style.display='none';if(undoFn)undoFn()};
@@ -87,110 +88,94 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 if(!CFG.url||!CFG.anonKey||!window.supabase){page('<h1>Schuldenbuch</h1><p>Die App ist noch nicht mit der Datenbank verbunden. Trag in <b>config.js</b> die Supabase-Adresse und den Schlüssel ein.</p>');return}
 const sb=supabase.createClient(CFG.url,CFG.anonKey);
 
-/* ---------- Ansicht für Freunde (nur eigene Posten) ---------- */
-function debtorHTML(body,preview){
-  const debts=Array.isArray(body.debts)?body.debts:[], s=sums(debts), open=debts.filter(d=>!d.paidAt), paid=debts.filter(d=>d.paidAt);
-  const next=open.map(d=>calc(d).eff).sort()[0];
-  const row=d=>{const c=calc(d);return `<tr class="${c.status}"><td>${esc(d.title)}<div class="sm muted">${esc(CAT[d.category]||'')}</div></td><td>${fmtD(c.eff)}${d.deferDays?`<div class="sm muted">+${esc(d.deferDays)} Tage Aufschub</div>`:''}</td><td><span class="chip ${c.status}">${STAT[c.status]}${c.status==='paid'?' am '+fmtD(d.paidAt):''}</span></td><td class="num">${money(d.amount)}</td><td class="num">${c.interest?money(c.interest):'–'}</td></tr>`};
-  const tbl=l=>`<table class="stack"><thead><tr><th>Wofür</th><th>Fällig</th><th>Status</th><th class="num">Betrag</th><th class="num">Zinsen</th></tr></thead><tbody>${l.map(row).join('')}</tbody></table>`;
-  return `<div class="band">${preview?`<div class="banner"><span><b>Vorschau:</b> So sieht ${esc(body.name)} die Seite.</span><button class="g s" data-act="endpreview">Zurück</button></div>`:''}
-  <div class="hero"><div class="kf"><span class="lbl">Hallo ${esc(body.name)}, du schuldest ${esc(OWNER)} noch</span><b>${money(s.t)}</b>
-  <div class="row"><span>davon Zinsen <b>${money(s.i)}</b></span><span>${open.length} offene Posten</span>${next?`<span>Nächste Fälligkeit ${fmtD(next)}</span>`:''}</div></div>
-  <div><h1>Deine Übersicht</h1><p class="muted">Hier siehst du nur deine eigenen Posten. Die Seite aktualisiert sich von selbst. Wenn du etwas zurückgezahlt hast, sag ${esc(OWNER)} Bescheid.</p>
-  <p class="sm muted">Posten „Ohne Kategorie“ kosten nach Ablauf der Frist (inklusive Aufschub) ${RATE} % pro Monat, tageweise berechnet. „Freunde & Familie“ ist zinsfrei.</p>
-  ${preview?'':'<p class="sm muted">Tipp: Über das Browser-Menü „Zum Startbildschirm hinzufügen“ hast du die Übersicht als App auf dem Handy.</p>'}</div></div></div>
-  <div class="band"><h2>Offen</h2>${open.length?tbl(open):'<p class="empty">Alles bezahlt. Danke!</p>'}
-  ${paid.length?`<h2 style="margin-top:28px">Schon zurückgezahlt</h2>${tbl(paid)}`:''}</div>`}
-async function startDebtor(token){
-  const load=async()=>{const {data,error}=await sb.rpc('debtor_view',{p_token:token});
-    if(error)return page('<h1>Schuldenbuch</h1><p>Die Daten kommen gerade nicht an. Versuch es gleich noch einmal.</p>');
-    if(!data){ls.set('sb-debtor',null);return page('<h1>Schuldenbuch</h1><p class="empty">Dieser Link ist nicht (mehr) gültig. Frag nach einem neuen.</p>')}
-    app.innerHTML=debtorHTML(data,false)};
-  await load();setInterval(load,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
-}
-
 /* ---------- Anmeldung ---------- */
 function loginView(msg){
-  page(`<h1>Schuldenbuch</h1><p class="muted">Melde dich an, um deine Übersicht zu sehen.</p>${msg?`<p>${esc(msg)}</p>`:''}
-  <form id="login" class="add" style="max-width:520px"><label class="full">E-Mail<input type="email" name="email" required autocomplete="email"></label>
-  <label class="full">Passwort<input type="password" name="pw" required minlength="8" autocomplete="current-password"></label>
-  <button type="submit">Anmelden</button><button type="button" class="g" id="signup">Konto anlegen</button></form>`);
-  const f=$('#login'),cred=()=>({email:f.email.value.trim(),password:f.pw.value});
-  f.onsubmit=async e=>{e.preventDefault();const {error}=await sb.auth.signInWithPassword(cred());if(error)toast('Anmeldung fehlgeschlagen: '+error.message);else startOwner()};
-  $('#signup').onclick=async()=>{if(!f.reportValidity())return;const {data,error}=await sb.auth.signUp(cred());
-    if(error)toast(error.message);else if(data.session)startOwner();else loginView('Fast geschafft: Bestätige die E-Mail von Supabase, dann hier anmelden.')};
+  page(`<div class="hero"><div class="kf"><span class="lbl">Schuldenbuch</span><b style="white-space:normal;font-size:clamp(32px,5vw,52px)">Wer schuldet wem was?</b><div class="row"><span>Verleihen, abhaken, aufschieben. Beide Seiten sehen denselben Stand.</span></div></div>
+  <div><h1>Anmelden</h1>${msg?`<p>${esc(msg)}</p>`:'<p class="muted">Mit Google, Apple oder per E-Mail-Link. Ein Konto für beide Seiten: Geld, das du bekommst, und Geld, das du zurückzahlst.</p>'}
+  <div class="acts" style="margin-bottom:14px">${PROV.includes('google')?'<button class="g" data-p="google">Weiter mit Google</button>':''}${PROV.includes('apple')?'<button class="g" data-p="apple">Weiter mit Apple</button>':''}</div>
+  <form id="login" class="add"><label class="full">E-Mail<input type="email" name="email" required autocomplete="email"></label><button class="full" type="submit">Anmelde-Link per E-Mail schicken</button></form></div></div>`);
+  app.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{const {error}=await sb.auth.signInWithOAuth({provider:b.dataset.p,options:{redirectTo:APPURL}});if(error)toast(error.message)});
+  $('#login').onsubmit=async e=>{e.preventDefault();const email=e.target.email.value.trim();
+    const {error}=await sb.auth.signInWithOtp({email,options:{emailRedirectTo:APPURL}});
+    if(error)toast('Das hat nicht geklappt: '+error.message);else loginView('Schau in dein Postfach ('+email+') und klick auf den Link.')};
 }
 
-/* ---------- Ansicht für dich ---------- */
-async function startOwner(){
-  let friends=[],debts=[],deferOpen=null,copyOpen=null,preview=null;
-  const mapD=r=>({id:r.id,friendId:r.friend_id,title:r.title,amount:r.amount_cents,category:r.category,date:r.lent_on,due:r.due,deferDays:r.defer_days,paidAt:r.paid_on});
-  async function load(){const [a,b]=await Promise.all([sb.from('friends').select('*').order('name'),sb.from('debts').select('*')]);
-    if(a.error||b.error){toast('Laden fehlgeschlagen');return false}friends=a.data;debts=b.data.map(mapD);return true}
-  const dbErr=r=>{if(r.error){toast('Speichern fehlgeschlagen: '+r.error.message);load().then(render)}return r};
-  const linkFor=f=>location.origin+location.pathname.replace(/index\.html$/,'')+'#d='+f.token;
-  function textFor(f){const list=debts.filter(d=>d.friendId===f.id&&!d.paidAt);const s=sums(list);
-    return `Hallo ${f.name}, hier deine offene Übersicht:\n`+list.map(d=>{const c=calc(d);return `• ${d.title}: ${money(d.amount)}, fällig ${fmtD(c.eff)}${c.interest?`, plus ${money(c.interest)} Zinsen`:''}${c.status==='late'?' (überfällig)':''}`}).join('\n')+`\nGesamt offen: ${money(s.t)}\n\nLive ansehen: ${linkFor(f)}`}
+/* ---------- App ---------- */
+async function startApp(session){
+  const me=session.user, myEmail=(me.email||'').toLowerCase();
+  let myName=me.user_metadata?.display_name||me.user_metadata?.full_name||me.user_metadata?.name||'';
+  let debts=[],open=null,copyOpen=null,busy=false;
+  const tab=()=>location.hash==='#zahle'?'zahle':'bekomme';
+  async function load(){const r=await sb.from('debts').select('*').order('due');if(r.error){toast('Laden fehlgeschlagen');return false}debts=r.data;return true}
+  const dbErr=r=>{if(r.error){toast('Nicht gespeichert: '+r.error.message);load().then(render)}return r};
+  const inviteText=(name,list)=>{const s=sums(list);return `Hallo ${name}, hier ist deine Übersicht bei mir (${money(s.t)} offen):\n`+list.filter(d=>!d.paid_on).map(d=>{const c=calc(d);return `• ${d.title}: ${money(d.amount_cents)}, fällig ${fmtD(c.eff)}${c.interest?`, plus ${money(c.interest)} Zinsen`:''}`}).join('\n')+`\n\nLive ansehen, aufschieben oder als bezahlt melden: ${APPURL}\nMelde dich dort mit ${list[0].debtor_email} an.`};
+  const chip=(d,c)=>`<span class="chip ${c.status}">${STAT[c.status]}${c.status==='late'?' seit '+c.late+' T.':''}${c.status==='paid'?' am '+fmtD(d.paid_on):''}</span>${d.claimed_paid_on&&!d.paid_on?`<div class="chip deferred">Als bezahlt gemeldet am ${fmtD(d.claimed_paid_on)}</div>`:''}${d.disputed?'<div class="chip late">Widersprochen</div>':''}`;
+  const deferPop=d=>{const left=MAXDEF-(d.defer_days||0);return open===d.id&&!d.paid_on?`<div class="pop"><span class="sm">Aufschieben um (noch ${left} Tage möglich):</span>${[...new Set([7,14,left].filter(n=>n>0&&n<=left))].map(n=>`<button class="g s" data-act="dodefer" data-id="${esc(d.id)}" data-n="${n}">${n===left&&n!==7&&n!==14?'bis zum Maximum ('+n+' T.)':n+' Tage'}</button>`).join('')}</div>`:''};
+  const head=['Wofür','Kategorie','Fällig','Status','Betrag','Zinsen',''];
+  const table=(list,acts)=>`<table class="stack"><thead><tr>${head.map((h,i)=>`<th${i===4||i===5?' class="num"':''}>${h}</th>`).join('')}</tr></thead><tbody>${list.sort((a,b)=>(!!a.paid_on-!!b.paid_on)||(a.due<b.due?-1:1)).map(d=>{const c=calc(d);return `<tr class="${c.status}"><td>${esc(d.title)}<div class="sm muted">seit ${fmtD(d.lent_on)}</div></td><td>${esc(CAT[d.category])}</td><td>${fmtD(c.eff)}${d.defer_days?`<div class="sm muted">+${esc(d.defer_days)} Tage</div>`:''}</td><td>${chip(d,c)}</td><td class="num">${money(d.amount_cents)}</td><td class="num">${c.interest?money(c.interest):'–'}</td><td><div class="rowacts">${acts(d,c)}</div>${deferPop(d)}</td></tr>`}).join('')}</tbody></table>`;
+  const group=(list,key)=>{const m=new Map();for(const d of list){const k=key(d);if(!m.has(k))m.set(k,[]);m.get(k).push(d)}return [...m.values()].map(l=>({list:l,s:sums(l)})).sort((a,b)=>b.s.t-a.s.t)};
+  const btn=(act,id,label,cls='g s',dis='')=>`<button class="${cls}" data-act="${act}" data-id="${esc(id)}" ${dis}>${label}</button>`;
   function render(){
-    if(preview){const f=friends.find(x=>x.id===preview);if(f){app.innerHTML=debtorHTML({name:f.name,debts:debts.filter(d=>d.friendId===f.id)},true);return}preview=null}
-    const s=sums(debts),t=today();
-    const byF=friends.map(f=>({f,list:debts.filter(d=>d.friendId===f.id)})).map(x=>({...x,s:sums(x.list)})).sort((a,b)=>b.s.t-a.s.t||a.f.name.localeCompare(b.f.name));
-    const row=d=>{const c=calc(d),left=MAXDEF-(d.deferDays||0);
-      return `<tr class="${c.status}"><td>${esc(d.title)}<div class="sm muted">seit ${fmtD(d.date)}</div></td><td>${esc(CAT[d.category])}</td><td>${fmtD(c.eff)}${d.deferDays?`<div class="sm muted">+${d.deferDays} Tage</div>`:''}</td><td><span class="chip ${c.status}">${STAT[c.status]}${c.status==='late'?' seit '+c.late+' T.':''}</span></td><td class="num">${money(d.amount)}</td><td class="num">${c.interest?money(c.interest):'–'}</td><td><div class="rowacts">${d.paidAt?`<button class="g s" data-act="unpaid" data-id="${esc(d.id)}">Wieder offen</button>`:`<button class="s" data-act="paid" data-id="${esc(d.id)}">Zurückgezahlt</button><button class="g s" data-act="defer" data-id="${esc(d.id)}" ${left<=0?'disabled title="Maximal 1 Monat Aufschub"':''}>Aufschieben</button>`}<button class="g s" data-act="del" data-id="${esc(d.id)}">Löschen</button></div>
-      ${deferOpen===d.id&&!d.paidAt?`<div class="pop"><span class="sm">Aufschieben um (noch ${left} Tage möglich):</span>${[...new Set([7,14,left].filter(n=>n>0&&n<=left))].map(n=>`<button class="g s" data-act="dodefer" data-id="${esc(d.id)}" data-n="${n}">${n===left&&n!==7&&n!==14?'bis zum Maximum ('+n+' T.)':n+' Tage'}</button>`).join('')}</div>`:''}</td></tr>`};
-    app.innerHTML=`<div class="band hero"><div class="kf"><span class="lbl">Dir werden insgesamt geschuldet</span><b id="big">${money(s.t)}</b>
-      <div class="row"><span>davon Zinsen <b>${money(s.i)}</b></span><span>${s.l} überfällig</span><span>${byF.filter(x=>x.s.t>0).length} Personen</span></div></div>
+    const t=today(), mine=debts.filter(d=>d.creditor_id===me.id), owe=debts.filter(d=>d.creditor_id!==me.id);
+    const sm=sums(mine), so=sums(owe), T=tab();
+    let body;
+    if(T==='bekomme'){
+      body=`<div class="band hero"><div class="kf"><span class="lbl">Dir werden insgesamt geschuldet</span><b>${money(sm.t)}</b><div class="row"><span>davon Zinsen <b>${money(sm.i)}</b></span><span>${sm.l} überfällig</span><span>${group(mine,d=>d.debtor_email.toLowerCase()).filter(g=>g.s.t>0).length} Personen</span></div></div>
       <form class="add" id="add" autocomplete="off"><h2>Neue Schuld eintragen</h2>
-      <label class="full">Wer<input name="who" list="fl" required placeholder="Name"><datalist id="fl">${friends.map(f=>`<option value="${esc(f.name)}">`).join('')}</datalist></label>
+      ${myName?'':'<label class="full">Dein Name (sieht der Schuldner)<input name="myname" required maxlength="80"></label>'}
+      <label>Wer<input name="who" required maxlength="80" placeholder="Name" list="nl"><datalist id="nl">${[...new Set(mine.map(d=>d.debtor_name))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label>
+      <label>Seine E-Mail<input name="email" type="email" required placeholder="name@beispiel.de"></label>
       <label class="full">Wofür<input name="title" required maxlength="120" placeholder="z. B. Konzertkarte"></label>
       <label>Betrag in €<input name="amount" inputmode="decimal" required placeholder="0,00"></label>
       <label>Kategorie<select name="category"><option value="none">Ohne Kategorie (${RATE} %/Monat)</option><option value="ff">Freunde & Familie (zinsfrei)</option></select></label>
       <label>Geliehen am<input type="date" name="date" value="${t}" required></label>
       <label>Fällig am<input type="date" name="due" value="${addDays(t,30)}" required></label>
       <button class="full" type="submit">Eintragen</button></form></div>
-      <div class="band">${byF.length?byF.map(({f,list,s})=>`<article class="fr"><header><h2>${esc(f.name)}</h2>${s.l?`<span class="chip late">${s.l} überfällig</span>`:''}<span class="tot">${money(s.t)}</span>
-        <div class="acts"><button class="s" data-act="copy" data-f="${esc(f.id)}">Link für ${esc(f.name)} senden</button><button class="g s" data-act="preview" data-f="${esc(f.id)}">Vorschau</button><button class="g s" data-act="newtok" data-f="${esc(f.id)}">Neuen Link erzeugen</button><button class="g s" data-act="delf" data-f="${esc(f.id)}">Person löschen</button></div></header>
-        ${copyOpen===f.id?`<div class="pop"><textarea readonly id="ct">${esc(textFor(f))}</textarea><button class="s" data-act="docopy">Kopieren</button><a class="sm" href="https://wa.me/?text=${encodeURIComponent(textFor(f))}" target="_blank" rel="noopener">Per WhatsApp senden</a></div>`:''}
-        ${list.length?`<table class="stack"><thead><tr><th>Wofür</th><th>Kategorie</th><th>Fällig</th><th>Status</th><th class="num">Betrag</th><th class="num">Zinsen</th><th></th></tr></thead><tbody>${list.sort((a,b)=>(!!a.paidAt-!!b.paidAt)||(a.due<b.due?-1:1)).map(row).join('')}</tbody></table>`:'<p class="empty">Keine Posten.</p>'}</article>`).join(''):'<p class="empty">Noch keine Einträge. Trag oben die erste Schuld ein.</p>'}
-      <p class="note">So rechnet die App: Für Posten „Ohne Kategorie“ laufen ab dem Tag nach der Fälligkeit (plus Aufschub) ${RATE} % Zinsen pro Monat, tageweise anteilig, ohne Zinseszins. „Freunde & Familie“ bleibt zinsfrei. Jeder Posten lässt sich insgesamt um höchstens einen Monat aufschieben. Zinsen zwischen Privatleuten gelten nur, wenn ihr sie vorher vereinbart habt, am besten schriftlich.</p>
-      <p><button class="g s" data-act="logout">Abmelden</button></p></div>`}
-  const upd=async(id,ch,msg)=>{const d=debts.find(x=>x.id===id);if(!d)return;const prev={...d};Object.assign(d,ch);render();
-    const col=x=>({paid_on:x.paidAt,defer_days:x.deferDays});
-    if(!dbErr(await sb.from('debts').update(col(d)).eq('id',id)).error)toast(msg,async()=>{Object.assign(d,prev);render();dbErr(await sb.from('debts').update(col(prev)).eq('id',id))})};
+      <div class="band">${mine.length?group(mine,d=>d.debtor_email.toLowerCase()).map(({list,s})=>{const d0=list[0],k=d0.debtor_email.toLowerCase();return `<article class="fr"><header><h2>${esc(d0.debtor_name)}</h2><span class="sm muted">${esc(d0.debtor_email)}</span>${s.l?`<span class="chip late">${s.l} überfällig</span>`:''}<span class="tot">${money(s.t)}</span>
+        <div class="acts"><button class="s" data-act="copy" data-k="${esc(k)}">Übersicht an ${esc(d0.debtor_name)} senden</button></div></header>
+        ${copyOpen===k?`<div class="pop"><textarea readonly id="ct">${esc(inviteText(d0.debtor_name,list))}</textarea><button class="s" data-act="docopy">Kopieren</button><a class="sm" href="https://wa.me/?text=${encodeURIComponent(inviteText(d0.debtor_name,list))}" target="_blank" rel="noopener">Per WhatsApp senden</a></div>`:''}
+        ${table(list,(d,c)=>d.paid_on?btn('unpaid',d.id,'Wieder offen'):btn('paid',d.id,d.claimed_paid_on?'Zahlung bestätigen':'Zurückgezahlt','s')+btn('defer',d.id,'Aufschieben','g s',MAXDEF-(d.defer_days||0)<=0?'disabled':'')+btn('del',d.id,'Löschen'))}</article>`}).join(''):'<p class="empty">Noch keine Einträge. Trag oben die erste Schuld ein.</p>'}</div>`;
+    }else{
+      body=`<div class="band hero"><div class="kf"><span class="lbl">Du schuldest insgesamt</span><b>${money(so.t)}</b><div class="row"><span>davon Zinsen <b>${money(so.i)}</b></span><span>${so.l} überfällig</span></div></div>
+      <div><h2>Was du zurückzahlst</h2><p class="muted">Hier stehen alle Posten, die jemand für deine E-Mail-Adresse (${esc(myEmail)}) eingetragen hat. Du kannst jeden Posten insgesamt bis zu einen Monat aufschieben, eine Zahlung melden oder widersprechen, wenn etwas nicht stimmt.</p></div></div>
+      <div class="band">${owe.length?group(owe,d=>d.creditor_id).map(({list,s})=>`<article class="fr"><header><h2>an ${esc(list[0].creditor_name)}</h2>${s.l?`<span class="chip late">${s.l} überfällig</span>`:''}<span class="tot">${money(s.t)}</span></header>
+        ${table(list,(d,c)=>d.paid_on?'':(d.claimed_paid_on?btn('unclaim',d.id,'Meldung zurückziehen'):btn('claim',d.id,'Ich habe bezahlt','s'))+btn('defer',d.id,'Aufschieben','g s',MAXDEF-(d.defer_days||0)<=0?'disabled':'')+btn('dispute',d.id,d.disputed?'Widerspruch zurückziehen':'Stimmt nicht'))}</article>`).join(''):'<p class="empty">Du schuldest gerade niemandem etwas.</p>'}</div>`;
+    }
+    app.innerHTML=`<div class="band" style="padding-bottom:0"><nav class="acts" style="align-items:center"><a class="tab ${T==='bekomme'?'on':''}" href="#bekomme">Ich bekomme <b>${money(sm.t)}</b></a><a class="tab ${T==='zahle'?'on':''}" href="#zahle">Ich zahle zurück <b>${money(so.t)}</b></a><span class="sm muted" style="margin-left:auto">${esc(myName||myEmail)}</span><button class="g s" data-act="logout">Abmelden</button></nav></div>${body}
+      <div class="band"><p class="note">So rechnet die App: Für Posten „Ohne Kategorie“ laufen ab dem Tag nach der Fälligkeit (plus Aufschub) ${RATE} % Zinsen pro Monat, tageweise anteilig, ohne Zinseszins. „Freunde & Familie“ bleibt zinsfrei. Jeder Posten lässt sich insgesamt um höchstens einen Monat aufschieben. Zinsen zwischen Privatleuten gelten nur, wenn beide sie vorher vereinbart haben, am besten schriftlich.</p></div>`}
+  const set=async(id,ch,msg,undoable=true)=>{const d=debts.find(x=>x.id===id);if(!d)return;const prev={};for(const k in ch)prev[k]=d[k];Object.assign(d,ch);open=null;render();
+    if(!dbErr(await sb.from('debts').update(ch).eq('id',id)).error)toast(msg,undoable?async()=>{Object.assign(d,prev);render();dbErr(await sb.from('debts').update(prev).eq('id',id))}:null)};
   app.onsubmit=async e=>{if(e.target.id!=='add')return;e.preventDefault();const F=new FormData(e.target);
-    const who=String(F.get('who')).trim(),amount=Math.round(parseFloat(String(F.get('amount')).replace(/\./g,'').replace(',','.'))*100);
-    if(!who||!(amount>0))return toast('Bitte Name und einen gültigen Betrag angeben');
-    let f=friends.find(x=>x.name.toLowerCase()===who.toLowerCase());
-    if(!f){const r=dbErr(await sb.from('friends').insert({name:who}).select().single());if(r.error)return;f=r.data;friends.push(f)}
+    if(!myName){const n=String(F.get('myname')||'').trim();if(!n)return;const r=await sb.auth.updateUser({data:{display_name:n}});if(r.error)return toast(r.error.message);myName=n}
+    const amount=Math.round(parseFloat(String(F.get('amount')).replace(/\./g,'').replace(',','.'))*100),email=String(F.get('email')).trim().toLowerCase();
+    if(!(amount>0))return toast('Bitte einen gültigen Betrag angeben');if(email===myEmail)return toast('Du kannst dir nicht selbst etwas schulden');
     const date=String(F.get('date')),due0=String(F.get('due'));
-    const r=dbErr(await sb.from('debts').insert({friend_id:f.id,title:String(F.get('title')).trim(),amount_cents:amount,category:F.get('category')==='ff'?'ff':'none',lent_on:date,due:due0<date?date:due0}).select().single());
-    if(r.error)return;const d=mapD(r.data);debts.push(d);render();toast('Eingetragen: '+d.title+' für '+f.name)};
-  app.onclick=async e=>{const b=e.target.closest('button[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id,fid=b.dataset.f;
-    if(a==='paid')upd(id,{paidAt:today()},'Als zurückgezahlt abgehakt');
-    else if(a==='unpaid')upd(id,{paidAt:null},'Wieder als offen markiert');
-    else if(a==='defer'){deferOpen=deferOpen===id?null:id;render()}
-    else if(a==='dodefer'){const d=debts.find(x=>x.id===id);deferOpen=null;const n=Math.min(MAXDEF,(d.deferDays||0)+Number(b.dataset.n));upd(id,{deferDays:n},'Aufgeschoben, neu fällig am '+fmtD(addDays(d.due,n)))}
+    const r=dbErr(await sb.from('debts').insert({creditor_name:myName,debtor_email:email,debtor_name:String(F.get('who')).trim(),title:String(F.get('title')).trim(),amount_cents:amount,category:F.get('category')==='ff'?'ff':'none',lent_on:date,due:due0<date?date:due0}).select().single());
+    if(r.error)return;debts.push(r.data);render();toast('Eingetragen: '+r.data.title+' für '+r.data.debtor_name)};
+  app.onclick=async e=>{const b=e.target.closest('button[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id,d=debts.find(x=>x.id===id);
+    if(a==='paid')set(id,{paid_on:today()},'Als zurückgezahlt abgehakt');
+    else if(a==='unpaid')set(id,{paid_on:null},'Wieder als offen markiert');
+    else if(a==='defer'){open=open===id?null:id;render()}
+    else if(a==='dodefer'){const n=Math.min(MAXDEF,(d.defer_days||0)+Number(b.dataset.n));set(id,{defer_days:n},'Aufgeschoben, neu fällig am '+fmtD(addDays(d.due,n)),d.creditor_id===me.id)}
+    else if(a==='claim')set(id,{claimed_paid_on:today()},'Zahlung gemeldet. '+d.creditor_name+' bestätigt sie.')
+    else if(a==='unclaim')set(id,{claimed_paid_on:null},'Meldung zurückgezogen',false)
+    else if(a==='dispute')set(id,{disputed:!d.disputed},d.disputed?'Widerspruch zurückgezogen':'Widerspruch gemeldet. Klärt das am besten direkt.',false)
     else if(a==='del'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Sicher?';return}
-      const d=debts.find(x=>x.id===id);if(dbErr(await sb.from('debts').delete().eq('id',id)).error)return;debts=debts.filter(x=>x.id!==id);render();toast('Gelöscht: '+d.title)}
-    else if(a==='copy'){copyOpen=copyOpen===fid?null:fid;render()}
-    else if(a==='docopy'){const ta=$('#ct');try{await navigator.clipboard.writeText(ta.value);toast('Kopiert. Jetzt an deinen Freund schicken.')}catch(err){ta.select();toast('Text markiert. Bitte manuell kopieren.')}}
-    else if(a==='preview'){preview=fid;render();scrollTo(0,0)}
-    else if(a==='endpreview'){preview=null;render()}
-    else if(a==='newtok'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Alter Link geht dann nicht mehr. Sicher?';return}
-      const tok=crypto.randomUUID().replace(/-/g,'');if(dbErr(await sb.from('friends').update({token:tok}).eq('id',fid)).error)return;friends.find(x=>x.id===fid).token=tok;copyOpen=fid;render();toast('Neuer Link erzeugt')}
-    else if(a==='delf'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Mit allen Posten löschen?';return}
-      if(dbErr(await sb.from('friends').delete().eq('id',fid)).error)return;const f=friends.find(x=>x.id===fid);friends=friends.filter(x=>x.id!==fid);debts=debts.filter(d=>d.friendId!==fid);render();toast(f.name+' gelöscht')}
+      if(dbErr(await sb.from('debts').delete().eq('id',id)).error)return;debts=debts.filter(x=>x.id!==id);render();toast('Gelöscht: '+d.title)}
+    else if(a==='copy'){copyOpen=copyOpen===b.dataset.k?null:b.dataset.k;render()}
+    else if(a==='docopy'){const ta=$('#ct');try{await navigator.clipboard.writeText(ta.value);toast('Kopiert. Jetzt verschicken.')}catch(err){ta.select();toast('Text markiert. Bitte manuell kopieren.')}}
     else if(a==='logout'){await sb.auth.signOut();loginView()}};
+  window.addEventListener('hashchange',()=>{open=null;copyOpen=null;render()});
+  const refresh=async()=>{if(busy||open||copyOpen||document.activeElement?.closest?.('form'))return;busy=true;if(await load())render();busy=false};
   if(await load())render();
-  document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&!deferOpen&&!copyOpen&&await load())render()});
+  setInterval(refresh,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 }
 
 (async()=>{
-  const m=location.hash.match(/^#d=([0-9a-f]{32})$/);
-  if(m){ls.set('sb-debtor',m[1]);return startDebtor(m[1])}
+  let started=false;const go=s=>{if(s&&!started){started=true;startApp(s)}};
+  sb.auth.onAuthStateChange((ev,s)=>{if(s)go(s)});
   const {data}=await sb.auth.getSession();
-  if(data.session)return startOwner();
-  const saved=ls.get('sb-debtor');if(saved&&/^[0-9a-f]{32}$/.test(saved))return startDebtor(saved);
-  loginView();
+  if(data.session)go(data.session);else if(!/access_token|code=/.test(location.href))loginView();
+  else setTimeout(()=>{if(!started)loginView('Die Anmeldung hat nicht geklappt. Versuch es noch einmal.')},5000);
 })();
 })();</script></body></html>
