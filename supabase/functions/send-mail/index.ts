@@ -52,7 +52,7 @@ Deno.serve(async (req) => {
       `<tr><td style="padding:12px 0;border-top:1px solid #262626;color:#a3a3a3;font-size:15px">${k}</td><td style="padding:12px 0;border-top:1px solid #262626;text-align:right;font-weight:600;font-size:15px;color:${c}">${v}</td></tr>`;
     const html = `<div style="background:#000;padding:24px 12px;font-family:Arial,Helvetica,sans-serif">
 <div style="max-width:480px;margin:0 auto;background:#000;color:#fff">
-<p style="margin:0 0 6px;color:#a3a3a3;font-size:15px">Schuldenbuch</p>
+<table cellpadding="0" cellspacing="0" style="margin:0 0 20px"><tr><td><img src="${app}logo-mail.png" width="36" height="36" alt="" style="display:block;border-radius:8px"></td><td style="padding-left:10px;font-size:18px;font-weight:700;color:#fff">Schuldenbuch</td></tr></table>
 <h1 style="margin:0 0 12px;font-size:26px;line-height:32px">${head}</h1>
 <p style="margin:0 0 20px;color:#cfcfcf;font-size:16px;line-height:24px">Hallo ${esc(d.debtor_name)}, ${intro}</p>
 <p style="margin:0;color:#a3a3a3;font-size:15px">${esc(d.title)}</p>
@@ -66,8 +66,8 @@ ${row("Kategorie", d.category === "ff" ? "Freunde &amp; Familie, zinsfrei" : `${
 </table></td></tr></table>
 ${p && (p.iban || p.paypal) ? `<h2 style="margin:24px 0 8px;font-size:16px">So kannst du bezahlen</h2>
 <table style="width:100%;border-collapse:collapse;background:#141414;border-radius:16px" cellpadding="0" cellspacing="0"><tr><td style="padding:0 16px"><table style="width:100%;border-collapse:collapse">
-${p.iban ? row("Empfänger", esc(p.holder || d.creditor_name)) + row("IBAN", esc(ibanFmt(p.iban))) + row("Verwendungszweck", esc("Schuldenbuch: " + d.title)) + row("Betrag", eur(total)) : ""}
 ${p.paypal ? row("PayPal", `<a href="https://paypal.me/${encodeURIComponent(p.paypal)}/${(total / 100).toFixed(2)}EUR" style="color:#5aa2ff">paypal.me/${esc(p.paypal)}</a>`) : ""}
+${p.iban ? row("Empfänger", esc(p.holder || d.creditor_name)) + row("IBAN", esc(ibanFmt(p.iban))) + row("Verwendungszweck", esc("Schuldenbuch: " + d.title)) + row("Betrag", eur(total)) : ""}
 </table></td></tr></table>` : ""}
 <a href="${app}" style="display:block;margin-top:24px;background:#fff;color:#000;text-decoration:none;text-align:center;font-weight:700;font-size:17px;padding:16px;border-radius:16px">Im Schuldenbuch ansehen und bezahlen</a>
 <p style="margin:20px 0 0;color:#8f8f8f;font-size:13px;line-height:18px">Melde dich dort mit ${esc(d.debtor_email)} an. In der App kannst du bezahlen, bis zu einen Monat aufschieben oder widersprechen. Antworten auf diese E-Mail gehen an ${esc(d.creditor_name)}.</p>
