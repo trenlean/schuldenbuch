@@ -65,6 +65,28 @@ input:focus,select:focus{border-color:#fff;outline:none}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .qr{background:#fff;padding:12px;border-radius:12px;width:max-content;align-self:center}.qr img,.qr canvas{display:block}
 .disp{font-family:var(--disp);font-weight:700;letter-spacing:-.01em}
+
+.hello{font-size:14px;color:var(--mut);font-weight:500}
+.hero{position:relative;margin-top:20px;padding:22px 20px 20px;border-radius:24px;background:linear-gradient(160deg,#171717,#0b0b0b);border:1px solid #232323;overflow:hidden;isolation:isolate}
+.hero::before{content:'';position:absolute;inset:-40% -20% auto auto;width:260px;height:260px;border-radius:50%;background:radial-gradient(closest-side,var(--glow,rgba(255,107,99,.35)),transparent);filter:blur(10px);z-index:-1}
+.hero .big{font-size:clamp(44px,13vw,60px);line-height:1.05}
+.prog{margin-top:6px;font-size:13px;color:var(--mut)}.prog b{color:#fff}
+.bar{height:12px;background:#222;border-radius:999px;overflow:hidden;gap:2px}.bar div{transform-origin:left;animation:grow .8s cubic-bezier(.2,.8,.2,1) both}
+@keyframes grow{from{transform:scaleX(0)}}
+.stat{background:linear-gradient(180deg,var(--tint,transparent),transparent 120%),var(--card);transition:transform .15s,border-color .15s}.stat:active{transform:scale(.97)}
+.tips{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.tip{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--card);border:1px solid #1f1f1f;font-size:14px}
+.tip .ic{width:36px;height:36px;border-radius:12px}
+.list{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.item{display:flex;align-items:center;gap:12px;padding:14px;border-radius:18px;background:#0f0f0f;border:1px solid #1d1d1d;transition:transform .15s,background .15s}
+.item:active{transform:scale(.98);background:#151515}
+.item .av{color:#000;font-weight:700}
+.fab{position:fixed;right:max(20px,calc(50% - 220px));bottom:calc(env(safe-area-inset-bottom) + 22px);height:56px;padding:0 22px;border-radius:999px;background:#fff;color:#000;display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px;box-shadow:0 10px 30px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.1);z-index:5}
+.pad{display:grid;grid-template-columns:repeat(3,72px);gap:16px 26px;justify-content:center;margin-top:28px}
+.pad button{width:72px;height:72px;border-radius:999px;border:0;background:#1a1a1a;font-size:28px;font-weight:600;font-family:var(--disp)}.pad button:active{background:#333}.pad .ghost{background:none}
+.dots{display:flex;gap:14px;justify-content:center;margin-top:28px}.dots i{width:14px;height:14px;border-radius:999px;border:2px solid #555}.dots i.on{background:#fff;border-color:#fff}
+.dots.err{animation:shake .35s}@keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+@media(prefers-reduced-motion:reduce){.bar div,.view,.dots.err{animation:none!important}}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);background:#fff;color:#000;padding:10px 14px;border-radius:14px;display:none;gap:12px;align-items:center;z-index:9;max-width:92vw;font-weight:600;font-size:14px}
 #toast button{background:#000;color:#fff;border:0;border-radius:10px;min-height:34px;padding:0 12px;font-weight:700}
 @media(prefers-reduced-motion:no-preference){.view{animation:in .18s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
@@ -87,6 +109,7 @@ const dshort=s=>s?new Date(dnum(s)*864e5).toLocaleDateString('de-DE',{day:'numer
 const dlong=s=>s?new Date(dnum(s)*864e5).toLocaleDateString('de-DE',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):'';
 const ddm=s=>{const [y,m,d]=String(s).split('-');return d+'.'+m+'.'};
 const initials=n=>String(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?';
+const AVC=['#FF6B63','#5AA2FF','#3DDC84','#FFD23F','#C38BFF','#FF9F5A','#5AE0D2'];const avc=n=>{let h=0;for(const ch of String(n))h=(h*31+ch.charCodeAt(0))>>>0;return AVC[h%AVC.length]};
 const MAXDEF=30,RATE=2,CFG=window.SB_CONFIG||{},PROV=CFG.providers||[];
 const APPURL=location.origin+location.pathname.replace(/index\.html$/,'');
 const IC={
@@ -178,25 +201,33 @@ async function startApp(session){
 
   function listView(){
     const list=debts.filter(d=>side==='get'?mineOf(d):!mineOf(d));
-    let o=0,df=0,pd=0;for(const d of list){const c=calc(d);if(c.status==='paid')pd+=d.amount_cents;else if(c.status==='deferred')df+=c.total;else o+=c.total}
+    let o=0,df=0,pd=0,late=0;for(const d of list){const c=calc(d);if(c.status==='paid')pd+=d.amount_cents;else if(c.status==='deferred')df+=c.total;else{o+=c.total;if(c.late)late++}}
     const shown=list.filter(d=>{const s=calc(d).status;return !filter||s===filter}).sort((a,b)=>{const ca=calc(a),cb=calc(b);return (ca.status==='paid')-(cb.status==='paid')||(ca.status==='paid'?(b.paid_on>a.paid_on?1:-1):(ca.eff<cb.eff?-1:1))});
-    const dim=k=>!filter||filter===k?1:.25, bd=(k,c)=>filter===k?c:'var(--line2)';
-    const st=(k,c,v,l)=>`<button class="stat" data-act="filter" data-k="${k}" aria-pressed="${filter===k}" style="border-color:${bd(k,c)}"><b><i class="dot" style="background:${c}"></i>${money(v)}</b><span>${l}</span></button>`;
-    view(`<div class="top"><span class="logo"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#1c1c1c"/><rect x="6" y="6" width="4" height="16" rx="2" fill="#FF6B63"/><rect x="12" y="11" width="4" height="11" rx="2" fill="#5AA2FF"/><rect x="18" y="16" width="4" height="6" rx="2" fill="#3DDC84"/></svg>Schuldenbuch</span><span style="display:flex;gap:8px"><a class="ib" href="#konto" aria-label="Konto und Zahlungsdaten">${IC.user}</a><a class="ib" href="#neu" aria-label="Neue Schuld eintragen">${IC.plus}</a></span></div>
+    const tot=o+df+pd, pct=tot?Math.round(pd/tot*100):0;
+    const next=list.filter(d=>!d.paid_on).map(d=>({d,c:calc(d)})).filter(x=>!x.c.late).sort((a,b)=>a.c.eff<b.c.eff?-1:1)[0];
+    const glow=late?'rgba(255,107,99,.45)':o?'rgba(255,107,99,.30)':df?'rgba(90,162,255,.35)':'rgba(61,220,132,.35)';
+    const bd=(k,c)=>filter===k?c:'var(--line2)', dim=k=>!filter||filter===k?1:.25;
+    const st=(k,c,t,v,l)=>`<button class="stat" data-act="filter" data-k="${k}" aria-pressed="${filter===k}" style="border-color:${bd(k,c)};--tint:${t}"><b><i class="dot" style="background:${c}"></i>${money(v)}</b><span>${l}</span></button>`;
+    const first=(myName||'').split(' ')[0];
+    view(`<div class="top"><span style="display:flex;flex-direction:column;gap:0"><span class="hello">${first?'Hallo, '+esc(first):'Willkommen'}</span><span class="logo" style="font-size:22px">Schuldenbuch</span></span><span style="display:flex;gap:8px"><a class="ib" href="#konto" aria-label="Konto und Zahlungsdaten">${IC.user}</a></span></div>
     <nav class="seg"><a href="#" data-act="side" data-s="owe" class="${side==='owe'?'on':''}">Ich schulde</a><a href="#" data-act="side" data-s="get" class="${side==='get'?'on':''}">Mir schuldet man</a></nav>
-    <section style="margin-top:24px;display:flex;flex-direction:column;gap:4px"><h1 class="lbl">${side==='owe'?'Du schuldest noch':'Dir schuldet man noch'}</h1><p class="big">${money(o+df)}</p></section>
-    ${o+df+pd?`<div class="bar" aria-hidden="true">${o?`<div style="flex:${o} 1 0;background:var(--red);opacity:${dim('open')}"></div>`:''}${df?`<div style="flex:${df} 1 0;background:var(--blue);opacity:${dim('deferred')}"></div>`:''}${pd?`<div style="flex:${pd} 1 0;background:var(--green);opacity:${dim('paid')}"></div>`:''}</div>`:''}
-    <div class="stats">${st('open','#FF6B63',o,'Ausständig')}${st('deferred','#5AA2FF',df,'Aufgeschoben')}${st('paid','#3DDC84',pd,'Bezahlt')}</div>
+    <section class="hero" style="--glow:${glow}"><h1 class="lbl">${side==='owe'?'Du schuldest noch':'Dir schuldet man noch'}</h1><p class="big" id="bigAmt" data-v="${o+df}">${money(o+df)}</p>
+      <div class="bar" aria-hidden="true" style="display:flex;margin-top:16px">${tot?`${o?`<div style="flex:${o} 1 0;background:var(--red);opacity:${dim('open')}"></div>`:''}${df?`<div style="flex:${df} 1 0;background:var(--blue);opacity:${dim('deferred')};animation-delay:.1s"></div>`:''}${pd?`<div style="flex:${pd} 1 0;background:var(--green);opacity:${dim('paid')};animation-delay:.2s"></div>`:''}`:''}</div>
+      <p class="prog">${tot?`<b>${pct} %</b> ${side==='owe'?'schon zurückgezahlt':'schon zurückbekommen'}`:'Noch keine Einträge'}</p></section>
+    <div class="stats">${st('open','#FF6B63','rgba(255,107,99,.10)',o,'Ausständig')}${st('deferred','#5AA2FF','rgba(90,162,255,.10)',df,'Aufgeschoben')}${st('paid','#3DDC84','rgba(61,220,132,.10)',pd,'Bezahlt')}</div>
+    ${late||next?`<div class="tips">${late?`<a class="tip" href="#" data-act="filter" data-k="open"><span class="ic" style="background:rgba(255,107,99,.15);color:var(--red)">${IC.clock.replace(/13/g,'18')}</span><span class="mid"><b>${late} ${late===1?'Posten ist':'Posten sind'} überfällig</b><span class="sm">${side==='owe'?'Ab jetzt laufen Zinsen, wenn nicht zinsfrei':'Zeit für eine Erinnerung'}</span></span></a>`:''}${next?`<a class="tip" href="#d-${esc(next.d.id)}"><span class="ic" style="background:rgba(90,162,255,.15);color:var(--blue)">${IC.clock.replace(/13/g,'18')}</span><span class="mid"><b>Als Nächstes: ${esc(other(next.d))}</b><span class="sm">${money(next.c.total)} fällig am ${dshort(next.c.eff)}</span></span></a>`:''}</div>`:''}
     <div class="h2row"><h2>${side==='owe'?'Deine Schulden':'Deine Forderungen'}</h2>${filter?'<button class="lnk" data-act="filter" data-k="">Alle anzeigen</button>':''}</div>
-    <div style="margin-top:4px">${shown.length?shown.map(d=>{const c=calc(d);return `<a class="row" href="#d-${esc(d.id)}"><span class="av" aria-hidden="true">${esc(initials(other(d)))}</span>
+    <div class="list">${shown.length?shown.map((d,i)=>{const c=calc(d);return `<a class="item view" style="animation-delay:${Math.min(i,8)*40}ms" href="#d-${esc(d.id)}"><span class="av" aria-hidden="true" style="background:${avc(other(d))}">${esc(initials(other(d)))}</span>
       <span class="mid"><span class="nm">${esc(other(d))}</span><span class="sub">${esc(d.title)}</span><span class="sm">${c.status==='paid'?'Bezahlt am '+dshort(d.paid_on):(d.defer_days?'Neu fällig ':'Fällig am ')+dshort(c.eff)}</span>${c.interest?`<span class="sm yel">inkl. ${money(c.interest)} Zinsen</span>`:''}${d.disputed&&!d.paid_on?'<span class="sm" style="color:var(--red);font-weight:600">Widersprochen</span>':''}</span>
       <span class="end"><span class="amt" style="${c.status==='paid'?'color:var(--mut)':''}">${money(c.status==='paid'?d.amount_cents:c.total)}</span>${chip(d,c)}</span></a>`}).join('')
-      :`<p class="empty">${filter?'Nichts in dieser Kategorie.':side==='owe'?'Du schuldest gerade niemandem etwas.':'Noch nichts eingetragen. Tipp oben auf +, um eine Schuld einzutragen.'}</p>`}</div>`);
+      :`<p class="empty" style="border:0;text-align:center">${filter?'Nichts in dieser Kategorie.':side==='owe'?'Du schuldest gerade niemandem etwas.':'Noch nichts eingetragen.<br>Tipp unten auf „Neue Schuld“.'}</p>`}</div>
+    <div style="height:90px"></div><a class="fab" href="#neu">${IC.plus}Neue Schuld</a>`);
+    const el=$('#bigAmt');if(el&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches&&window.requestAnimationFrame){const v=Number(el.dataset.v),t0=performance.now();const tick=t=>{const k=Math.min(1,(t-t0)/700),e=1-Math.pow(1-k,3);el.textContent=money(Math.round(v*e));if(k<1)requestAnimationFrame(tick)};if(ui.lastBig!==v+side){ui.lastBig=v+side;requestAnimationFrame(tick)}}
   }
   function detailView(d){
     const c=calc(d),mine=mineOf(d),p=pay[d.creditor_id],left=MAXDEF-(d.defer_days||0);
     view(`<nav class="top" style="justify-content:flex-start"><a class="back" href="#">${IC.back}Übersicht</a></nav>
-    <div style="margin-top:24px;display:flex;align-items:center;gap:14px"><span class="av l" aria-hidden="true">${esc(initials(other(d)))}</span><div style="display:flex;flex-direction:column;gap:2px"><h1 style="margin:0;font-size:20px;line-height:26px">${esc(other(d))}</h1><p class="sub" style="margin:0;font-size:15px">${esc(d.title)}</p></div></div>
+    <div style="margin-top:24px;display:flex;align-items:center;gap:14px"><span class="av l" aria-hidden="true" style="background:${avc(other(d))};color:#000;font-weight:700">${esc(initials(other(d)))}</span><div style="display:flex;flex-direction:column;gap:2px"><h1 style="margin:0;font-size:20px;line-height:26px">${esc(other(d))}</h1><p class="sub" style="margin:0;font-size:15px">${esc(d.title)}</p></div></div>
     <div style="margin-top:24px;display:flex;flex-direction:column;align-items:flex-start;gap:12px"><p class="big">${money(c.status==='paid'?d.amount_cents:c.total)}</p>${chip(d,c)}</div>
     <dl class="card" style="margin-top:28px">
       <div><dt>${c.status==='paid'?'Bezahlt am':(d.defer_days?'Neu fällig am':'Fällig am')}</dt><dd>${dlong(c.status==='paid'?d.paid_on:c.eff)}</dd></div>
@@ -309,10 +340,53 @@ async function startApp(session){
       <label>Kontoinhaber<input name="holder" maxlength="70" value="${esc(p.holder||myName)}"></label>
       <p class="sm" style="margin:0">Nur Leute, die dir laut einem offenen Posten etwas schulden, sehen diese Angaben. Sie zahlen direkt an dich, die App bekommt kein Geld.</p>
       <button class="pri" type="submit">Speichern</button></form>
-    <div class="grow"></div><button class="sec c" data-act="logout" style="margin-top:24px">Abmelden</button>`);
+    <div class="grow"></div><button class="sec c" data-act="newpin" style="margin-top:24px">PIN ändern</button><button class="sec c" data-act="logout" style="margin-top:12px">Abmelden</button>`);
     const pi=$('#acc').paypal,pt=$('#pptest');const upd=()=>{const v=pi.value.trim().replace(/^.*paypal\.me\//i,'').replace(/\/.*$/,'');pt.href=v?'https://paypal.me/'+encodeURIComponent(v):'https://paypal.me';pt.style.opacity=v?1:.4};pi.addEventListener('input',upd);upd();
   }
+  /* ---- PIN-Sperre ---- */
+  const PK='sb-pin-'+me.id, LOCKMS=5*60*1000;
+  let locked=true;
+  const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))), unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  async function hashPin(pin,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},k,256))}
+  const getPin=()=>{try{return JSON.parse(localStorage.getItem(PK)||'null')}catch(e){return null}};
+  const touch=()=>{try{sessionStorage.setItem('sb-active',String(Date.now()))}catch(e){}};
+  const fresh=()=>{try{return Date.now()-Number(sessionStorage.getItem('sb-active')||0)<LOCKMS}catch(e){return false}};
+  function pinPad(title,sub,onFull,extra){let v='';
+    const draw=(err)=>{view(`<div class="top"><span class="logo">Schuldenbuch</span></div>
+      <div style="margin-top:48px;text-align:center"><span class="ic" style="margin:0 auto;width:56px;height:56px;border-radius:18px;background:#1c1c1c"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+      <h1 class="disp" style="margin:18px 0 6px;font-size:26px">${title}</h1><p class="sub" style="margin:0">${sub}</p></div>
+      <div class="dots ${err?'err':''}" aria-label="${v.length} von 6 Ziffern">${[0,1,2,3,4,5].map(i=>`<i class="${i<v.length?'on':''}"></i>`).join('')}</div>
+      ${err?`<p style="text-align:center;color:var(--red);font-size:14px;margin:12px 0 0">${err}</p>`:''}
+      <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-k="${n}">${n}</button>`).join('')}<span></span><button data-k="0">0</button><button class="ghost" data-k="del" aria-label="Löschen">⌫</button></div>
+      <div class="grow"></div>${extra||''}`);
+      app.querySelectorAll('.pad [data-k]').forEach(b=>b.onclick=()=>press(b.dataset.k));
+      app.querySelectorAll('[data-pin]').forEach(b=>b.onclick=()=>pinExtra(b.dataset.pin))};
+    const press=async k=>{if(k==='del')v=v.slice(0,-1);else if(v.length<6)v+=k;draw();if(v.length===6){const r=await onFull(v);if(r){v='';draw(r)}}};
+    const kd=e=>{if(!document.querySelector('.pad'))return document.removeEventListener('keydown',kd);if(/^[0-9]$/.test(e.key))press(e.key);else if(e.key==='Backspace')press('del')};
+    document.addEventListener('keydown',kd);draw();}
+  const pinExtra=async a=>{if(a==='forgot'){try{localStorage.removeItem(PK)}catch(e){}await sb.auth.signOut({scope:'local'}).catch(()=>{});location.replace(APPURL)}};
+  function setupPin(done){let first=null;
+    const step=()=>pinPad(first?'PIN wiederholen':'PIN festlegen',first?'Gib die PIN zur Bestätigung noch einmal ein.':'Wähle eine 6-stellige PIN. Sie schützt die App auf diesem Gerät.',async v=>{
+      if(!first){if(/^(\d)\1{5}$/.test(v)||'0123456789'.includes(v)||'9876543210'.includes(v))return 'Zu einfach, bitte eine andere PIN';first=v;step();return}
+      if(v!==first){first=null;step();return 'Die PINs waren nicht gleich, bitte neu festlegen'}
+      const salt=crypto.getRandomValues(new Uint8Array(16));try{localStorage.setItem(PK,JSON.stringify({s:b64(salt),h:await hashPin(v,salt),f:0}))}catch(e){}
+      toast('PIN gespeichert');done()});
+    step()}
+  function unlock(done){const P=getPin();
+    pinPad('App entsperren','Gib deine PIN ein.',async v=>{const ok=(await hashPin(v,unb64(P.s)))===P.h;
+      if(ok){P.f=0;localStorage.setItem(PK,JSON.stringify(P));done();return}
+      P.f=(P.f||0)+1;localStorage.setItem(PK,JSON.stringify(P));
+      if(P.f>=5){localStorage.removeItem(PK);toast('Zu viele Fehlversuche, bitte neu anmelden');await sb.auth.signOut({scope:'local'}).catch(()=>{});setTimeout(()=>location.replace(APPURL),1200);return 'Gesperrt'}
+      return 'Falsche PIN, noch '+(5-P.f)+' Versuche'},'<button class="sec c" data-pin="forgot">PIN vergessen? Neu anmelden</button>')}
+  function gate(){return new Promise(res=>{const fin=()=>{locked=false;touch();res()};
+    if(!crypto?.subtle){locked=false;return res()}
+    if(!getPin())return setupPin(fin);
+    if(fresh())return fin();
+    unlock(fin)})}
+  ['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{if(!locked)touch()},{passive:true}));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!locked)touch()}else if(!locked&&!fresh()&&getPin()){locked=true;unlock(()=>{locked=false;touch();route()})}});
   function route(){
+    if(locked)return;
     const h=location.hash.slice(1),m=h.match(/^([dpaf]|ok)-(.+)$/);
     if(m){const d=debts.find(x=>x.id===m[2]);if(!d)return listView();
       if(m[1]==='d')return detailView(d);if(m[1]==='ok')return okView(d);if(m[1]==='a')return deferView(d);if(m[1]==='f')return doneView(d);
@@ -353,9 +427,11 @@ async function startApp(session){
     else if(a==='remind'){const t=waMsg(d,'remind');try{if(navigator.share){await navigator.share({text:t});return}}catch(err){return}try{await navigator.clipboard.writeText(t);toast('Erinnerung kopiert, jetzt z. B. per WhatsApp schicken')}catch(err){toast('Teilen nicht möglich')}}
     else if(a==='del'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Wirklich löschen?';return}
       if(dbErr(await sb.from('debts').delete().eq('id',d.id)).error)return;debts=debts.filter(x=>x.id!==d.id);toast('Gelöscht: '+d.title);go('')}
-    else if(a==='logout'){b.disabled=true;try{await sb.auth.signOut({scope:'local'})}catch(err){}try{for(const k of Object.keys(localStorage))if(k.startsWith('sb-'))localStorage.removeItem(k)}catch(err){}location.replace(APPURL)}};
+    else if(a==='newpin'){locked=true;setupPin(()=>{locked=false;touch();go('konto');route()})}
+    else if(a==='logout'){b.disabled=true;try{await sb.auth.signOut({scope:'local'})}catch(err){}try{for(const k of Object.keys(localStorage))if(k.startsWith('sb-'))localStorage.removeItem(k);sessionStorage.clear()}catch(err){}location.replace(APPURL)}};
   window.addEventListener('hashchange',()=>{if(!/^#[pa]-/.test(location.hash)){ui.m=null;ui.w=null}route()});
-  const refresh=async()=>{const h=location.hash;if(busy||/^#(neu|konto|a-|p-)/.test(h)||document.activeElement?.matches?.('input,select'))return;busy=true;if(await load())route();busy=false};
+  const refresh=async()=>{const h=location.hash;if(locked||busy||/^#(neu|konto|a-|p-)/.test(h)||document.activeElement?.matches?.('input,select'))return;busy=true;if(await load())route();busy=false};
+  await gate();
   if(await load())route();
   setInterval(refresh,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 }
