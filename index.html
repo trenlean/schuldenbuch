@@ -165,7 +165,7 @@ function loginView(msg){
     if(error)return toast('Das hat nicht geklappt: '+error.message);codeView(email)};
 }
 function codeView(email){
-  view(`<div class="top"><span class="logo"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#1c1c1c"/><rect x="6" y="6" width="4" height="16" rx="2" fill="#FF6B63"/><rect x="12" y="11" width="4" height="11" rx="2" fill="#5AA2FF"/><rect x="18" y="16" width="4" height="6" rx="2" fill="#3DDC84"/></svg>Schuldenbuch</span></div>
+  view(`<div class="top"><span class="logo"><span class="mark"><svg width="36" height="36" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#1c1c1c"/><rect x="6.5" y="6" width="4" height="16" rx="2" fill="#FF6B63"/><rect x="12" y="11" width="4" height="11" rx="2" fill="#5AA2FF"/><rect x="17.5" y="16" width="4" height="6" rx="2" fill="#3DDC84"/></svg></span>Schuldenbuch</span></div>
   <div style="margin-top:56px"><h1 class="disp" style="margin:0;font-size:32px;line-height:38px">Code eingeben</h1>
   <p class="sub" style="margin-top:10px">Wir haben dir eine E-Mail an <b style="color:#fff">${esc(email)}</b> geschickt. Gib den Code daraus hier ein oder tipp auf den Link in der Mail.</p></div>
   <form id="code" class="f" style="margin-top:24px"><label>Code<input name="code" inputmode="numeric" autocomplete="one-time-code" required minlength="6" maxlength="10" placeholder="123456" style="font-size:24px;letter-spacing:.2em;text-align:center"></label><button class="pri" type="submit">Anmelden</button></form>
@@ -366,7 +366,7 @@ async function startApp(session){
   const touch=()=>{try{sessionStorage.setItem('sb-active',String(Date.now()))}catch(e){}};
   const fresh=()=>{try{return Date.now()-Number(sessionStorage.getItem('sb-active')||0)<LOCKMS}catch(e){return false}};
   function pinPad(title,sub,onFull,extra){let v='';
-    const draw=(err)=>{view(`<div class="top"><span class="logo">Schuldenbuch</span></div>
+    const draw=(err)=>{view(`<div class="top"><span class="logo"><span class="mark"><svg width="36" height="36" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#1c1c1c"/><rect x="6.5" y="6" width="4" height="16" rx="2" fill="#FF6B63"/><rect x="12" y="11" width="4" height="11" rx="2" fill="#5AA2FF"/><rect x="17.5" y="16" width="4" height="6" rx="2" fill="#3DDC84"/></svg></span>Schuldenbuch</span></div>
       <div style="margin-top:48px;text-align:center"><span class="ic" style="margin:0 auto;width:56px;height:56px;border-radius:18px;background:#1c1c1c"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
       <h1 class="disp" style="margin:18px 0 6px;font-size:26px">${title}</h1><p class="sub" style="margin:0">${sub}</p></div>
       <div class="dots ${err?'err':''}" aria-label="${v.length} von 6 Ziffern">${[0,1,2,3,4,5].map(i=>`<i class="${i<v.length?'on':''}"></i>`).join('')}</div>
