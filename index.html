@@ -212,7 +212,7 @@ async function startApp(session){
   const setSide=s=>{side=s;filter=null;try{localStorage.setItem('sb-side',s)}catch(e){}};
   async function load(){const [r,p]=await Promise.all([sb.from('debts').select('*').order('due'),sb.from('payment_info').select('*')]);
     if(r.error){toast('Laden fehlgeschlagen');return false}debts=r.data;pay={};for(const x of p.data||[])pay[x.user_id]=x;
-    const [f,ms]=await Promise.all([sb.from('friendships').select('*'),sb.from('messages').select('*').order('id',{ascending:false}).limit(1000)]);fships=f.error?[]:f.data;if(!ms.error)msgs=ms.data.reverse();
+    const [f,ms]=await Promise.all([sb.from('friendships').select('*'),sb.from('messages').select('*').order('id',{ascending:false}).limit(1000)]);fships=f.error?[]:f.data;if(!ms.error&&ms.data)msgs=ms.data.reverse();
     const ids=new Set([me.id]);for(const x of fships){ids.add(x.requester);ids.add(x.addressee)}for(const d of debts){ids.add(d.creditor_id);if(d.debtor_id)ids.add(d.debtor_id)}
     const pr=await sb.from('profiles').select('id,username,display_name').in('id',[...ids]);profsOk=!pr.error;if(!pr.error){profs={};for(const x of pr.data)profs[x.id]=x}
     prof=profs[me.id]||null;if(prof)myName=prof.display_name;return true}
