@@ -254,6 +254,26 @@ async function startApp(session){
   const sendMail=async(d,kind)=>{try{const {data,error}=await sb.functions.invoke('send-mail',{body:{id:d.id,kind}});
     if(!error&&data?.ok)console.log('mail',data.response);
     if(error||data?.error){let m=data?.error||'';try{m=m||(await error.context.json()).error}catch(e){}toast(T('E-Mail nicht verschickt','Email not sent')+(m?': '+m:T('. Ist die E-Mail-Funktion eingerichtet?','. Is the email function set up?')));return false}return true}catch(e){toast(T('E-Mail nicht verschickt','Email not sent'));return false}};
+  /* ---- Push ---- */
+  const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent),standalone=navigator.standalone||window.matchMedia?.('(display-mode: standalone)')?.matches;
+  const b64u=v=>{const p='='.repeat((4-v.length%4)%4),r=atob((v+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+  const pushNow=()=>{try{sb.functions.invoke('push').catch(()=>{})}catch(e){}};
+  async function pushState(){if(!CFG.vapidPublic)return 'unsupported';if(isIOS&&!standalone)return 'ios-install';
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return 'unsupported';
+    if(Notification.permission==='denied')return 'denied';try{const reg=await navigator.serviceWorker.ready;return (await reg.pushManager.getSubscription())?'on':'off'}catch(e){return 'off'}}
+  async function pushOn(){try{if(await Notification.requestPermission()!=='granted'){toast(T('Benachrichtigungen wurden nicht erlaubt','Notifications were not allowed'));return false}
+      const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(CFG.vapidPublic)});
+      const j=sub.toJSON();await rpc('save_push',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_lang:LANG});toast(T('Benachrichtigungen sind an','Notifications are on'));return true}
+    catch(e){toast(T('Einschalten hat nicht geklappt: ','Could not turn on: ')+(e.message||e));return false}}
+  async function pushOff(){try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){await rpc('drop_push',{p_endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe()}toast(T('Benachrichtigungen sind aus','Notifications are off'))}catch(e){toast(String(e.message||e))}}
+  async function pushBox(el,compact){if(!el)return;const st=await pushState();if(!document.body.contains(el))return;
+    const txt={on:T('Du bekommst eine Nachricht aufs Handy, wenn dir jemand schreibt, etwas fordert oder bezahlt.','You get a notification when someone messages you, requests money or pays.'),
+      off:T('Lass dich benachrichtigen, wenn dir jemand schreibt, etwas fordert oder bezahlt.','Get notified when someone messages you, requests money or pays.'),
+      'ios-install':T('Auf dem iPhone gehen Benachrichtigungen nur aus der installierten App: In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“, und die App von dort öffnen.','On iPhone, notifications only work in the installed app: tap Share in Safari, then “Add to Home Screen”, and open the app from there.'),
+      denied:T('Benachrichtigungen sind für diese Seite blockiert. Erlaube sie in den Einstellungen deines Browsers oder Handys.','Notifications are blocked for this site. Allow them in your browser or phone settings.'),
+      unsupported:T('Dieser Browser unterstützt keine Benachrichtigungen.','This browser does not support notifications.')}[st];
+    if(compact&&st!=='off'&&st!=='ios-install'){el.innerHTML='';return}
+    el.innerHTML=`<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px"><p class="sm" style="margin:0;color:#cfcfcf;font-size:14px;line-height:20px">${txt}</p>${st==='on'?`<button class="sec c" data-act="pushoff" style="min-height:44px">${T('Ausschalten','Turn off')}</button>`:st==='off'?`<button class="pri" data-act="pushon" style="height:48px;font-size:16px">${T('Benachrichtigungen einschalten','Turn on notifications')}</button>`:''}</div>`}
   function listView(){
     const list=debts.filter(d=>side==='get'?mineOf(d):!mineOf(d));
     let o=0,df=0,pd=0,late=0;for(const d of list){const c=calc(d);if(c.status==='paid')pd+=d.amount_cents;else if(c.status==='deferred')df+=c.total;else{o+=c.total;if(c.late)late++}}
@@ -398,9 +418,10 @@ async function startApp(session){
       <label>${T('Kontoinhaber','Account holder')}<input name="holder" maxlength="70" value="${esc(p.holder||myName)}"></label>
       <p class="sm" style="margin:0">${T('Nur Leute, die dir laut einem offenen Posten etwas schulden, sehen diese Angaben. Sie zahlen direkt an dich, die App bekommt kein Geld.','Only people who owe you money on an open entry see these details. They pay you directly; the app never receives money.')}</p>
       <button class="pri" type="submit">${T('Speichern','Save')}</button></form>
+    <h2 style="margin:28px 0 10px;font-size:16px">${T('Benachrichtigungen','Notifications')}</h2><div id="pushbox"></div>
     <h2 style="margin:28px 0 10px;font-size:16px">${T('Sprache','Language')}</h2><nav class="seg" style="margin-top:0"><a href="#konto" data-act="lang" data-l="de" class="${EN?'':'on'}">Deutsch</a><a href="#konto" data-act="lang" data-l="en" class="${EN?'on':''}">English</a></nav>
     <div class="grow"></div><button class="sec c" data-act="newpin" style="margin-top:24px">${T('PIN ändern','Change PIN')}</button><button class="sec c" data-act="logout" style="margin-top:12px">${T('Abmelden','Sign out')}</button>`);
-    const pi=$('#acc').elements.paypal,pt=$('#pptest');const upd=()=>{const v=pi.value.trim().replace(/^.*paypal\.me\//i,'').replace(/\/.*$/,'');pt.href=v?'https://paypal.me/'+encodeURIComponent(v):'https://paypal.me';pt.style.opacity=v?1:.4};pi.addEventListener('input',upd);upd();
+    const pi=$('#acc').elements.paypal,pt=$('#pptest');const upd=()=>{const v=pi.value.trim().replace(/^.*paypal\.me\//i,'').replace(/\/.*$/,'');pt.href=v?'https://paypal.me/'+encodeURIComponent(v):'https://paypal.me';pt.style.opacity=v?1:.4};pi.addEventListener('input',upd);upd();pushBox($('#pushbox'));
   }
   /* ---- Freunde ---- */
   function friendsView(){
@@ -411,6 +432,7 @@ async function startApp(session){
     view(`<nav class="top" style="justify-content:flex-start"><a class="back" href="#">${IC.back}${T('Übersicht','Overview')}</a></nav>
     <h1 class="disp" style="margin:16px 0 16px;font-size:32px;line-height:38px">${T('Freunde','Friends')}</h1>
     ${prof?`<div class="uname"><span class="sm" style="color:var(--mut)">${T('Du bist','You are')}</span><b>@${esc(prof.username)}</b><button class="mini g" data-act="shareuser">${T('Teilen','Share')}</button></div>`:''}
+    <div id="pushbox" style="margin-top:16px"></div>
     <form id="fsearch" class="f" style="margin-top:20px" autocomplete="off"><label>${T('Freund suchen','Find a friend')}<div style="display:flex;gap:8px"><input name="q" placeholder="${T('@benutzername','@username')}" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(ui.fq||'')}" style="flex:1"><button class="mini" type="submit" style="min-height:48px">${T('Suchen','Search')}</button></div></label></form>
     ${res?`<section class="card" style="margin-top:12px;padding:4px 16px">${res.length?res.map(u=>{const r=rel(u.id);return row(u,!r?`<button class="mini" data-act="freq" data-id="${esc(u.id)}">${T('Hinzufügen','Add')}</button>`:r.status==='accepted'?'<span class="sm">'+T('Befreundet','Friends')+'</span>':r.addressee===me.id?`<button class="mini" data-act="facc" data-id="${esc(u.id)}">${T('Annehmen','Accept')}</button>`:'<span class="sm">'+T('Angefragt','Requested')+'</span>')}).join(''):'<p class="sm" style="margin:12px 0">'+T('Niemand gefunden. Stimmt der Benutzername?','Nobody found. Is the username right?')+'</p>'}</section>`:''}
     ${inc.length?`<h2 style="margin:28px 0 8px;font-size:16px">${T('Anfragen an dich','Requests for you')}</h2><section class="card" style="padding:4px 16px">${inc.map(x=>{const u=profs[x.requester];return u?row(u,`<button class="mini g" data-act="fdel" data-id="${esc(u.id)}" aria-label="${T('Ablehnen','Decline')}">${T('Nein','No')}</button><button class="mini" data-act="facc" data-id="${esc(u.id)}">${T('Annehmen','Accept')}</button>`):''}).join('')}</section>`:''}
@@ -418,6 +440,7 @@ async function startApp(session){
     ${fr.length?`<section class="card" style="padding:4px 16px">${fr.map(u=>{const c=chatOf(u.id),l=c[c.length-1],n=unread(u.id);return {u,l,n,k:l?l.id:0}}).sort((a,b)=>b.k-a.k).map(({u,l,n})=>`<a class="fr" href="#c-${esc(u.id)}"><span class="av" aria-hidden="true" style="background:${avc(u.display_name)};color:#000;font-weight:700">${esc(initials(u.display_name))}</span><span class="mid"><b>${esc(u.display_name)}</b><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${n?'color:#fff;font-weight:600':''}">${l?(l.kind==='event'?evText(l).replace(/<[^>]+>/g,''):(l.sender===me.id?T('Du: ','You: '):'')+esc(l.body)):'@'+esc(u.username)+T(' · Schreib etwas',' · Say hi')}</span></span>${n?`<span class="cnt">${n}</span>`:''}</a>`).join('')}</section>`:'<p class="sub" style="margin:0;font-size:15px">'+T('Noch keine. Such oben nach dem Benutzernamen oder schick deinen eigenen herum.','None yet. Search for a username above or share your own.')+'</p>'}
     ${out.length?`<h2 style="margin:28px 0 8px;font-size:16px">${T('Gesendete Anfragen','Sent requests')}</h2><section class="card" style="padding:4px 16px">${out.map(x=>{const u=profs[x.addressee];return u?row(u,`<button class="mini g" data-act="fdel" data-id="${esc(u.id)}">${T('Zurückziehen','Withdraw')}</button>`):''}).join('')}</section>`:''}
     <div style="height:40px"></div>`);
+    if(!ui.pushHide)pushBox($('#pushbox'),true);
   }
   function rqCard(m,d){const c=calc(d),mi=m.sender===me.id,cred=mineOf(d),isNew=m.body==='new',x=m.meta||{};
     const acc=isNew?(c.status==='paid'?'var(--green)':c.status==='deferred'?'var(--blue)':'var(--red)'):(d.paid_on?'var(--green)':'var(--yel)');
@@ -533,7 +556,7 @@ async function startApp(session){
     return listView();
   }
   const set=async(d,ch,msg,undoable=true,next)=>{const prev={};for(const k in ch)prev[k]=d[k];Object.assign(d,ch);
-    const r=dbErr(await sb.from('debts').update(ch).eq('id',d.id));if(r.error)return;
+    const r=dbErr(await sb.from('debts').update(ch).eq('id',d.id));if(r.error)return;pushNow();
     if(next)go(next);else route();
     if(msg)toast(msg,undoable?async()=>{Object.assign(d,prev);route();dbErr(await sb.from('debts').update(prev).eq('id',d.id))}:null)};
   app.onsubmit=async e=>{e.preventDefault();const F=new FormData(e.target);
@@ -545,7 +568,7 @@ async function startApp(session){
       const r=dbErr(await sb.from('payment_info').upsert({user_id:me.id,paypal,iban,holder,updated_at:new Date().toISOString()}).select().single());if(r.error)return;pay[me.id]=r.data;toast(T('Gespeichert','Saved'));return go('')}
     if(e.target.id==='msg'){const uid=e.target.dataset.id,inp=$('#msgin'),body=inp.value.trim();if(!body)return;inp.value='';
       const r=await sb.from('messages').insert({sender:me.id,recipient:uid,body}).select().single();if(r.error){inp.value=body;return toast(T('Nicht gesendet: ','Not sent: ')+r.error.message)}
-      if(!msgs.some(m=>m.id===r.data.id))msgs.push(r.data);chatView(uid);$('#msgin').focus();return}
+      if(!msgs.some(m=>m.id===r.data.id))msgs.push(r.data);pushNow();chatView(uid);$('#msgin').focus();return}
     if(e.target.id==='fsearch'){const q=normUser(F.get('q'));ui.fq=F.get('q');if(q.length<2)return toast(T('Bitte mindestens 2 Zeichen eingeben','Please enter at least 2 characters'));
       const r=await sb.from('profiles').select('id,username,display_name').ilike('username',q.replace(/[%_\\]/g,m=>'\\'+m)+'%').neq('id',me.id).order('username').limit(10);if(r.error)return toast(r.error.message);ui.fres=r.data;return friendsView()}
     if(e.target.id!=='add')return;
@@ -555,7 +578,7 @@ async function startApp(session){
     if(!(amount>0))return toast(T('Bitte einen gültigen Betrag angeben','Please enter a valid amount'));if(email===myEmail)return toast(T('Du kannst dir nicht selbst etwas schulden','You cannot owe yourself'));
     const date=String(F.get('date')),due0=String(F.get('due'));
     const r=dbErr(await sb.from('debts').insert({creditor_name:myName,debtor_email:email,debtor_id:fid,debtor_name:fid?profs[fid].display_name:String(F.get('who')).trim(),title:String(F.get('title')).trim(),amount_cents:amount,category:F.get('category')==='ff'?'ff':'none',lent_on:date,due:due0<date?date:due0}).select().single());
-    if(r.error)return;debts.push(r.data);setSide('get');ui.mailed=F.get('mail')?await sendMail(r.data,'new'):null;
+    if(r.error)return;debts.push(r.data);pushNow();setSide('get');ui.mailed=F.get('mail')?await sendMail(r.data,'new'):null;
     if(fid&&ui.backChat===fid){ui.backChat=null;await load();toast(T('Eingetragen: ','Added: ')+money(amount));return go('c-'+fid)}ui.backChat=null;go('ok-'+r.data.id)};
   app.onclick=async e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,d=ui.d&&debts.find(x=>x.id===ui.d.id);
     if(a==='side'){e.preventDefault();setSide(b.dataset.s);listView()}
@@ -571,7 +594,7 @@ async function startApp(session){
     else if(a==='copyiban'){try{await navigator.clipboard.writeText(pay[d.creditor_id].iban);toast(T('IBAN kopiert','IBAN copied'))}catch(err){toast(T('Bitte die IBAN abschreiben','Please copy the IBAN manually'))}}
     else if(a==='mailremind'){b.disabled=true;if(await sendMail(d,'remind'))toast(EN?'Email sent to '+(d.debtor_email||d.debtor_name):'E-Mail an '+(d.debtor_email||d.debtor_name)+' verschickt');b.disabled=false}
     else if(a==='del'){if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=T('Wirklich löschen?','Really delete?');return}
-      if(dbErr(await sb.from('debts').delete().eq('id',d.id)).error)return;debts=debts.filter(x=>x.id!==d.id);toast(T('Gelöscht: ','Deleted: ')+d.title);go('')}
+      if(dbErr(await sb.from('debts').delete().eq('id',d.id)).error)return;pushNow();debts=debts.filter(x=>x.id!==d.id);toast(T('Gelöscht: ','Deleted: ')+d.title);go('')}
     else if(a==='freq'||a==='facc'||a==='fdel'){b.disabled=b.dataset.ask&&b.dataset.sure!=='1'?false:true;await friendsAct(a,b.dataset.id,b)}
     else if(a==='rqok'){const d2=debts.find(x=>x.id===b.dataset.id);if(d2){ui.d=d2;await set(d2,{paid_on:today()},T('Als bezahlt bestätigt','Confirmed as paid'),true)}}
     else if(a==='cfordern'){ui.pre='u:'+b.dataset.id;ui.backChat=b.dataset.id;go('neu')}
@@ -579,12 +602,15 @@ async function startApp(session){
       if(!o.length)return toast(EN?"You don't owe "+(profs[uid]?.display_name||'')+' anything right now':'Du schuldest '+(profs[uid]?.display_name||'')+' gerade nichts');if(o.length===1)return go('p-'+o[0].id);ui.sendPick=!ui.sendPick;chatView(uid)}
     else if(a==='shareuser'){const t=(EN?`Add me on Debtbook: @${prof.username}`:`Füg mich im Schuldenbuch hinzu: @${prof.username}`)+`\n${APPURL}`;try{if(navigator.share){await navigator.share({text:t});return}}catch(err){return}try{await navigator.clipboard.writeText(t);toast(T('Kopiert','Copied'))}catch(err){toast('@'+prof.username)}}
     else if(a==='lang'){e.preventDefault();if(b.dataset.l!==LANG){sb.auth.updateUser({data:{lang:b.dataset.l}}).finally(()=>setLang(b.dataset.l))}}
+    else if(a==='pushon'){b.disabled=true;await pushOn();route()}
+    else if(a==='pushoff'){b.disabled=true;await pushOff();route()}
     else if(a==='newpin'){resetFlow(()=>{go('konto');route()},T('Zum Ändern der PIN bestätigen wir kurz deine E-Mail-Adresse.','To change your PIN we quickly confirm your email address.'))}
     else if(a==='logout'){b.disabled=true;try{await sb.auth.signOut({scope:'local'})}catch(err){}try{for(const k of Object.keys(localStorage))if(k.startsWith('sb-'))localStorage.removeItem(k);sessionStorage.clear()}catch(err){}location.replace(APPURL)}};
   window.addEventListener('hashchange',()=>{if(!/^#[pa]-/.test(location.hash)){ui.m=null;ui.w=null}if(!/^#c-/.test(location.hash))ui.sendPick=false;if(location.hash!=='#neu')ui.backChat=ui.backChat&&location.hash==='#neu'?ui.backChat:(/^#neu/.test(location.hash)?ui.backChat:null);route()});
   const refresh=async()=>{const h=location.hash;if(locked||busy||/^#(neu|konto|a-|p-|freunde)/.test(h)||(!prof&&profsOk)||document.activeElement?.matches?.('input,select'))return;busy=true;if(await load())route();busy=false};
   if(me.user_metadata?.lang!==LANG)sb.auth.updateUser({data:{lang:LANG}}).catch(()=>{});
   await gate();
+  pushState().then(async st=>{if(st!=='on')return;try{const sub=await (await navigator.serviceWorker.ready).pushManager.getSubscription(),j=sub.toJSON();await rpc('save_push',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_lang:LANG})}catch(e){}});
   if(await load())route();
   try{sb.channel('msgs').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},async pl=>{const m=pl.new;if(msgs.some(x=>x.id===m.id))return;msgs.push(m);
     if(m.kind==='event')await load();const h=location.hash;if(locked||/^#(neu|konto|a-|p-)/.test(h))return;if(h==='#c-'+m.sender||h==='#c-'+m.recipient||h===''||h==='#'||h==='#freunde'||m.kind==='event'&&/^#d-/.test(h))route()}).subscribe()}catch(e){}
